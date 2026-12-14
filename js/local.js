@@ -15,21 +15,52 @@ const erro = (status, detail) => json({ detail }, status);
 const LIMITE_TEXTO = 20_000_000;
 
 // ---------- vozes do sistema (iPhone) ----------
-function vozesDoSistema() {
-  const todas = (window.speechSynthesis?.getVoices() || []).filter(v => /^pt([-_]|$)/i.test(v.lang));
-  // pt-BR primeiro; "premium/aprimorada" na frente
-  const peso = v => (/pt[-_]BR/i.test(v.lang) ? 0 : 10) + (/premium|aprimorad|enhanced/i.test(v.name) ? -2 : 0);
-  return todas.sort((a, b) => peso(a) - peso(b) || a.name.localeCompare(b.name)).map(v => ({
-    id: "sistema:" + v.voiceURI, nome: v.name.replace(/\s*\((aprimorada|premium|enhanced)[^)]*\)/i, "").trim() || v.name, motor: "sistema", tipo: "pronta",
-    genero: /luciana|fernanda|joana|catarina|francisca|maria|raquel|vit[oó]ria|camila/i.test(v.name) ? "f" : "m",
-    desc: (/pt[-_]PT/i.test(v.lang) ? "Português de Portugal · " : "") + (/premium|aprimorad|enhanced/i.test(v.name) ? "Voz aprimorada do iPhone · instantânea" : "Voz do iPhone · instantânea, funciona sem internet"),
-  }));
+// O Safari do iPhone só entrega aos sites as vozes que já vêm instaladas: as "Aprimoradas/Premium/Siri" baixadas em
+// Ajustes NÃO aparecem aqui (limite do iOS). Por isso o app mostra o que o iOS liberou e oferece a Voz natural.
+const ehPt = v => /^pt([-_]|$)/i.test(v.lang);
+const ROBOTICAS = /\b(eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley)\b/i;   // vozes "Eloquence" do iOS
+function qualidade(v) {
+  const t = (v.voiceURI + " " + v.name).toLowerCase();
+  if (/premium/.test(t)) return "premium";
+  if (/enhanced|aprimorad/.test(t)) return "aprimorada";
+  if (/eloquence/.test(t) || ROBOTICAS.test(v.name)) return "robotica";
+  return "padrao";
 }
-function aguardarVozes() {
+const DESC_QUALIDADE = {
+  premium: "Voz do iPhone · alta qualidade · instantânea",
+  aprimorada: "Voz do iPhone · alta qualidade · instantânea",
+  padrao: "Voz do iPhone · instantânea, funciona sem internet",
+  robotica: "Voz do iPhone · robótica (estilo Eloquence)",
+};
+function vozesDoSistema() {
+  const ordem = { premium: 0, aprimorada: 1, padrao: 2, robotica: 3 };
+  // pt-BR antes de pt-PT; dentro de cada um, a melhor qualidade primeiro
+  const peso = v => (/pt[-_]BR/i.test(v.lang) ? 0 : 10) + ordem[qualidade(v)];
+  return (window.speechSynthesis?.getVoices() || []).filter(ehPt)
+    .sort((a, b) => peso(a) - peso(b) || a.name.localeCompare(b.name)).map(v => ({
+      id: "sistema:" + v.voiceURI, nome: v.name.replace(/\s*\((aprimorada|premium|enhanced)[^)]*\)/i, "").replace(/\s*\(Portugu[êe]s[^)]*\)\)?/i, "").trim() || v.name,
+      motor: "sistema", tipo: "pronta", qualidade: qualidade(v),
+      genero: /luciana|fernanda|joana|catarina|francisca|maria|raquel|vit[oó]ria|camila|flo|sandy|shelley|grandma/i.test(v.name) ? "f" : "m",
+      desc: (/pt[-_]PT/i.test(v.lang) ? "Português de Portugal · " : "") + DESC_QUALIDADE[qualidade(v)],
+    }));
+}
+// No iOS a lista pode chegar atrasada (e nem sempre com o evento voiceschanged): confere de tempos em tempos.
+function aguardarVozes(ms = 3000) {
   const ss = window.speechSynthesis;
   if (!ss) return Promise.resolve();
-  if (ss.getVoices().length) return Promise.resolve();
-  return new Promise(ok => { const t = setTimeout(ok, 1500); ss.addEventListener("voiceschanged", () => { clearTimeout(t); ok(); }, { once: true }); });
+  return new Promise(ok => {
+    const ini = Date.now();
+    const t = setInterval(() => { if (ss.getVoices().length || Date.now() - ini > ms) { clearInterval(t); ok(); } }, 150);
+    if (ss.getVoices().length) { clearInterval(t); ok(); }
+  });
+}
+function diagnosticoVozes() {
+  const todas = window.speechSynthesis?.getVoices() || [];
+  return {
+    suportado: !!window.speechSynthesis, total: todas.length,
+    appInstalado: !!(navigator.standalone || matchMedia("(display-mode: standalone)").matches),
+    pt: todas.filter(ehPt).map(v => ({ nome: v.name, idioma: v.lang, uri: v.voiceURI, local: v.localService, qualidade: qualidade(v) })),
+  };
 }
 
 // ---------- rotas ----------
@@ -181,6 +212,7 @@ window.fetch = (url, opt = {}) => {
 
 window.Local = {
   kokoro,
+  diagnosticoVozes,
   importar,
   sincronizar,
   textoFalavel: normalizar,

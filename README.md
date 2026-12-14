@@ -9,9 +9,10 @@ a biblioteca, os PDFs e o ponto onde você parou ficam **só no aparelho** (Inde
 3. Envie um PDF (ou cole um texto) e toque em play.
 
 ## Vozes
-- **Vozes do iPhone** (padrão): instantâneas, funcionam sem internet. Para melhor qualidade, baixe uma voz
-  *Aprimorada* em Ajustes → Acessibilidade → Conteúdo Falado → Vozes → Português.
-  O app mantém a tela acesa enquanto lê (o iOS interrompe a voz do sistema com a tela bloqueada).
+- **Vozes do iPhone** (padrão): instantâneas, funcionam sem internet. O Safari só entrega aos sites as vozes que já
+  vêm instaladas no iOS; as vozes *Aprimoradas/Premium/Siri* baixadas em Ajustes **não aparecem** no app (limite do iOS).
+  O painel de vozes mostra exatamente o que o aparelho liberou. O app mantém a tela acesa enquanto lê (o iOS
+  interrompe a voz do sistema com a tela bloqueada).
 - **Voz natural (Kokoro, experimental)**: baixa ~92 MB uma vez e depois funciona offline. Em aparelhos lentos pode
   gerar mais devagar do que a fala.
 

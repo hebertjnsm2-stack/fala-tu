@@ -58,7 +58,7 @@ class Kokoro {
     while (this.pedidos.length && !j) {
       const p = this.pedidos.shift();
       if (p.cancelado) continue;
-      const c = this.cache.get(p.chave);
+      const c = p.semCache ? null : this.cache.get(p.chave);
       if (c) { p.ok(c); continue; }
       j = { id: ++this.seq, chave: p.chave, texto: p.texto, voz: p.voz, ok: [p.ok], erros: [p.erro] };
     }
@@ -72,16 +72,16 @@ class Kokoro {
   }
 
   // o player quer ESTA frase agora
-  falar(texto, voz, sinal) {
+  falar(texto, voz, sinal, semCache = false) {
     const chave = this.chave(texto, voz);
-    const c = this.cache.get(chave);
+    const c = semCache ? null : this.cache.get(chave);
     if (c) { this.cache.delete(chave); this.cache.set(chave, c); return Promise.resolve(c); }
     return new Promise((ok, erro) => {
       if (sinal?.aborted) return erro(new DOMException("cancelado", "AbortError"));
-      const emAndamento = this.ocupado?.chave === chave ? this.ocupado : null;
+      const emAndamento = !semCache && this.ocupado?.chave === chave ? this.ocupado : null;
       if (emAndamento) { emAndamento.ok.push(ok); emAndamento.erros.push(erro); }
       else {
-        const p = { chave, texto, voz, ok, erro, cancelado: false };
+        const p = { chave, texto, voz, ok, erro, cancelado: false, semCache };
         this.pedidos.push(p);
         sinal?.addEventListener("abort", () => { p.cancelado = true; erro(new DOMException("cancelado", "AbortError")); });
       }

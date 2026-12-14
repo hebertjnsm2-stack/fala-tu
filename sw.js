@@ -1,7 +1,7 @@
-// Service worker do Fala tu.: deixa o app abrir sem internet depois da primeira visita.
-//  - arquivos pesados e que não mudam (vendor/, modelos/): cache primeiro
-//  - o resto (páginas, scripts): rede primeiro, cache se estiver sem internet (assim as atualizações chegam sozinhas)
-const VERSAO = "falatu-app-v3";
+﻿// Service worker do Fala tu.: deixa o app abrir sem internet depois da primeira visita.
+//  - arquivos pesados e que nÃ£o mudam (vendor/, modelos/): cache primeiro
+//  - o resto (pÃ¡ginas, scripts): rede primeiro, cache se estiver sem internet (assim as atualizaÃ§Ãµes chegam sozinhas)
+const VERSAO = "falatu-app-v4";
 const PESADOS = /\/(vendor|modelos)\//;
 const BASICO = ["./", "index.html", "app.css", "app.js", "editor.js", "lateral.js", "manifest.webmanifest", "icone.png", "icone-180.png", "favicon.png",
   "js/boot.js", "js/local.js", "js/banco.js", "js/pdf.js", "js/segmentar.js", "js/kokoro.js", "js/kokoro-worker.js", "js/normalizar.js", "js/extenso.js", "js/g2p.js", "js/importar.js", "js/nuvem.js",
@@ -25,7 +25,7 @@ self.addEventListener("fetch", e => {
       const guardado = await caches.match(r);
       if (guardado) return guardado;
       const resp = await fetch(r);
-      if (resp.ok && !r.url.includes("/modelos/modelo.")) cache.put(r, resp.clone());   // o modelo é guardado pelo worker (falatu-modelos)
+      if (resp.ok && !r.url.includes("/modelos/modelo.")) cache.put(r, resp.clone());   // o modelo Ã© guardado pelo worker (falatu-modelos)
       return resp;
     }
     try {
@@ -35,7 +35,7 @@ self.addEventListener("fetch", e => {
     } catch {
       const guardado = await cache.match(r, { ignoreSearch: true }) || (r.mode === "navigate" ? await cache.match("index.html") : null);
       if (guardado) return guardado;
-      throw new Error("sem internet e sem cópia");
+      throw new Error("sem internet e sem cÃ³pia");
     }
   })());
 });

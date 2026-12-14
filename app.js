@@ -1120,12 +1120,16 @@ const PREVIA = "Olá! Eu vou ler o seu material de estudo. Vamos começar?";
 let previa = new Audio();
 async function carregarVozes() {
   vozes = await api("/api/vozes");
-  if (!vozes.find(v => v.id === pref.voz)) {
-    pref.voz = (vozes.find(v => v.motor === "sistema" && /pt[-_]BR/i.test(v.desc + v.id)) || vozes.find(v => v.motor === "sistema") || vozes.find(v => v.id === "kokoro:pf_dora") || vozes[0])?.id; salvarPref();
+  const melhor = vozes.find(v => v.motor === "sistema") || vozes.find(v => v.id === "kokoro:pf_dora") || vozes[0];   // a lista do sistema já vem da melhor para a pior
+  // versão anterior escolhia a 1ª voz em ordem alfabética (podia ser uma robótica): refaz a escolha uma vez
+  if (!pref.vozMig) { pref.vozMig = 1; if (!pref.voz || pref.voz.startsWith("sistema:")) { pref.voz = ""; pref.vozAuto = true; } salvarPref(); }
+  if (!vozes.find(v => v.id === pref.voz) || (pref.vozAuto && melhor?.motor === "sistema" && pref.voz !== melhor.id)) {
+    pref.voz = melhor?.id; pref.vozAuto = true; salvarPref();
   }
   const v = vozAtual();
   $("#avatarVoz").textContent = v ? v.nome[0] : "?";
   $("#btVoz").title = v ? `Voz: ${v.nome}` : "Voz";
+  mostrarDiagVozes();
   const grupos = [["sistema", "Vozes do iPhone (instantâneas)"], ["kokoro", "Vozes naturais (mais bonitas, mais pesadas)"], ["clonada", "Suas vozes clonadas"], ["xtts", "Outras vozes"]];
   $("#listaVozes").innerHTML = grupos.map(([g, titulo]) => {
     const lista = vozes.filter(x => g === "clonada" ? x.tipo === "clonada" : x.tipo === "pronta" && x.motor === g);
@@ -1139,7 +1143,58 @@ async function carregarVozes() {
       </div>`).join("");
   }).join("");
 }
-$("#btVoz").addEventListener("click", () => { $("#painelVozes").hidden = !$("#painelVozes").hidden; });
+$("#btVoz").addEventListener("click", () => { $("#painelVozes").hidden = !$("#painelVozes").hidden; if (!$("#painelVozes").hidden) atualizarVozesSeMudou(); });
+
+// ---- o que o iPhone liberou, e teste de velocidade da voz natural ----
+function mostrarDiagVozes() {
+  const d = Local.diagnosticoVozes();
+  const linhas = d.pt.map(v => `<li><b>${esc(v.nome)}</b> · ${esc(v.idioma)} · ${{ premium: "alta qualidade", aprimorada: "alta qualidade", padrao: "padrão", robotica: "robótica" }[v.qualidade]}<br><span class="uri">${esc(v.uri)}</span></li>`).join("");
+  const resumo = !d.suportado ? "Este navegador não tem voz do sistema. Use a Voz natural abaixo."
+    : d.pt.length ? `O iPhone liberou <b>${d.pt.length}</b> voz(es) em português para o navegador (de ${d.total} no total).`
+    : d.total ? `O iPhone liberou ${d.total} voz(es), <b>nenhuma em português</b>. Use a Voz natural abaixo.`
+    : "O iPhone ainda não liberou nenhuma voz. Aguarde alguns segundos e reabra este painel.";
+  $("#diagVozes").innerHTML = `<p>${resumo}</p>
+    <p class="aviso-voz">As vozes <b>Aprimoradas/Premium/Siri</b> baixadas em Ajustes <b>não aparecem</b> aqui: o iOS só entrega ao Safari as vozes que já vêm instaladas. Se as vozes do iPhone soarem robóticas, use a <b>Voz natural</b> (Dora ou Alex).</p>
+    <details><summary>Ver as vozes liberadas (${d.pt.length})</summary><ul>${linhas || "<li>Nenhuma.</li>"}</ul>
+    <p class="uri">${d.appInstalado ? "Aberto pelo ícone da Tela de Início." : "Aberto no Safari (não pelo ícone)."}</p></details>`;
+}
+async function atualizarVozesSeMudou() {
+  try {
+    const novas = await api("/api/vozes");
+    if (novas.map(v => v.id).join("|") !== vozes.map(v => v.id).join("|")) await carregarVozes(); else mostrarDiagVozes();
+  } catch {}
+}
+if (window.speechSynthesis) speechSynthesis.addEventListener("voiceschanged", () => atualizarVozesSeMudou());
+document.addEventListener("visibilitychange", () => { if (!document.hidden) atualizarVozesSeMudou(); });
+
+async function testarVozNatural() {
+  const out = $("#resBench"), bt = $("#btBench");
+  bt.disabled = true; out.textContent = "Preparando a voz natural…";
+  const K = Local.kokoro;
+  try {
+    K.iniciar();
+    while (K.estado !== "pronto") {
+      if (K.estado === "erro") throw new Error(K.msg);
+      out.textContent = K.msg || "Preparando a voz natural…";
+      await new Promise(r => setTimeout(r, 400));
+    }
+    out.textContent = "Aquecendo…";
+    await K.falar("Aquecendo o motor de voz.", "kokoro:pf_dora", null, true);
+    const frases = ["Considera-se contribuinte o fornecedor que realizar operações no País, de forma habitual.",
+      "As operações não onerosas serão tributadas nas hipóteses expressamente previstas nesta Lei Complementar.",
+      "A alíquota de 17,5% incide sobre R$ 1.250,50, conforme o § 2º do art. 12 da LC 214/2025."];
+    let seg = 0; const t0 = performance.now();
+    for (const [i, f] of frases.entries()) { out.textContent = `Medindo… ${i + 1} de ${frases.length}`; seg += (await K.falar(f, "kokoro:pf_dora", null, true)).seg; }
+    const rtf = seg / ((performance.now() - t0) / 1000);
+    try { localStorage.setItem("falatu_bench", String(rtf)); } catch {}
+    const x = rtf.toFixed(1).replace(".", ",");
+    out.innerHTML = rtf >= 1.5 ? `✅ A voz natural gera <b>${x}×</b> mais rápido que a fala (${K.threads} thread${K.threads > 1 ? "s" : ""}). Pode usar sem travar.`
+      : rtf >= 1 ? `🟡 Gera <b>${x}×</b> a fala. Funciona, mas pode haver pequenas pausas entre frases (melhor em velocidade 1x).`
+      : `🔴 Gera só <b>${x}×</b> a fala: vai travar entre as frases neste aparelho. Prefira as vozes do iPhone.`;
+  } catch (e) { out.textContent = "Não consegui testar: " + e.message; }
+  bt.disabled = false;
+}
+$("#btBench").addEventListener("click", testarVozNatural);
 $("#listaVozes").addEventListener("click", async e => {
   const el = e.target.closest(".voz"); if (!el) return;
   const id = el.dataset.id;
@@ -1171,8 +1226,10 @@ $("#listaVozes").addEventListener("click", async e => {
     } catch (err) { toast(err.message, true); }
     bt.style.opacity = 1; return;
   }
-  pref.voz = id; salvarPref(); carregarVozes(); leitor.trocarVoz();
+  pref.voz = id; pref.vozAuto = false; salvarPref(); carregarVozes(); leitor.trocarVoz();
   const v = vozAtual();
+  const bench = +localStorage.getItem("falatu_bench");
+  if (v.motor === "kokoro" && bench && bench < 1) toast(`No teste, a voz natural gerou só ${bench.toFixed(1).replace(".", ",")}× a fala neste aparelho: pode travar entre as frases.`, false, 8000);
   if (v.motor === "kokoro" && Local.kokoro.estado === "desligado") { Local.kokoro.iniciar(); toast("Baixando a voz natural (só na primeira vez, ~92 MB). Pode continuar usando o app.", false, 6000); }
 });
 
