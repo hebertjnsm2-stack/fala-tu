@@ -71,7 +71,7 @@ async function mostrarBiblioteca() {
   const lista = docs.filter(d => !filtro || d.titulo.toLowerCase().includes(filtro));
   const el = $("#listaDocs");
   if (!lista.length) {
-    el.innerHTML = `<div class="vazio">${docs.length ? "Nenhum documento com esse nome." : "Sua biblioteca está vazia. Envie um PDF ou cole um texto para começar."}</div>`;
+    el.innerHTML = `<div class="vazio">${docs.length ? "Nenhum documento com esse nome." : "Sua biblioteca está vazia. Envie um PDF, cole um texto ou use “Importar do computador”."}</div>`;
     return;
   }
   el.innerHTML = lista.map(d => {
@@ -118,6 +118,18 @@ async function enviarPdf(arquivo) {
     abrirDocumento(info.id, info.aviso);
   } catch (e) { toast(e.message, true); }
 }
+$("#arquivoImport").addEventListener("change", async e => {
+  const arq = e.target.files[0]; e.target.value = ""; if (!arq) return;
+  toast("Lendo a biblioteca do computador…", false, 600000);
+  try {
+    const r = await Local.importar(arq, m => toast(m, false, 600000));
+    const partes = [`${r.novos} documento(s) importado(s)`];
+    if (r.jaExistiam) partes.push(`${r.jaExistiam} já estavam aqui`);
+    if (r.falhas.length) partes.push(`${r.falhas.length} com problema: ${r.falhas.join("; ")}`);
+    toast(partes.join(" · ") + ".", r.falhas.length > 0, 12000);
+    mostrarBiblioteca();
+  } catch (err) { toast(err.message, true, 10000); }
+});
 $("#arquivoPdf").addEventListener("change", e => { if (e.target.files[0]) enviarPdf(e.target.files[0]); e.target.value = ""; });
 const zona = $("#telaBiblioteca");
 zona.addEventListener("dragover", e => { e.preventDefault(); $("#soltar").classList.add("ativo"); });
@@ -134,6 +146,7 @@ document.addEventListener("click", e => {
   const acao = b.dataset.acao;
   if (acao === "texto") { $("#tituloTexto").value = ""; $("#corpoTexto").value = ""; $("#dlgTexto").showModal(); $("#corpoTexto").focus(); }
   if (acao === "pdf") $("#arquivoPdf").click();
+  if (acao === "importar") $("#arquivoImport").click();
   if (acao === "biblioteca") mostrarBiblioteca();
   if (acao === "clonar") { $("#painelVozes").hidden = true; abrirClonagem(); }
   if (acao === "mp3") abrirMp3();

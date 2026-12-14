@@ -23,6 +23,7 @@
   <nav>
     <button data-acao="texto"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg>Colar texto</button>
     <button data-acao="pdf"><svg viewBox="0 0 24 24"><path d="M12 16V4m0 0L7 9m5-5 5 5M4 16v4h16v-4"/></svg>Enviar PDF</button>
+    <button data-acao="importar"><svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg>Importar do computador</button>
     <button data-acao="biblioteca"><svg viewBox="0 0 24 24"><path d="M5 4v16M10 4v16M15 5l4 15"/></svg>Biblioteca</button>
     <div class="secao" hidden>Recursos</div>
     <button data-acao="clonar" hidden><svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Clonar voz</button>
@@ -31,6 +32,7 @@
   </nav>
   <div id="motores" class="motores"></div>
   <input type="file" id="arquivoPdf" accept="application/pdf" hidden>
+  <input type="file" id="arquivoImport" hidden>
 </aside>
 
 <main id="principal">

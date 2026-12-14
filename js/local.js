@@ -5,6 +5,7 @@ import { agrupar, montarEstrutura, posPorOffset } from "./segmentar.js";
 import { extrairPdf, imagemPagina, esquecerPdf } from "./pdf.js";
 import { kokoro, VOZES_NATURAIS } from "./kokoro.js";
 import { normalizar } from "./normalizar.js";
+import { importar } from "./importar.js";
 
 const agora = () => Date.now() / 1000;
 const json = (obj, status = 200, extra = {}) =>
@@ -179,6 +180,7 @@ window.fetch = (url, opt = {}) => {
 
 window.Local = {
   kokoro,
+  importar,
   textoFalavel: normalizar,
   imagemPagina: (id, n) => imagemPagina(id, n, banco.lerPdf.bind(banco)),
   vozSistema(id) {
