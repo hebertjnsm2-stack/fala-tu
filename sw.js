@@ -1,10 +1,10 @@
 // Service worker do Fala tu.: deixa o app abrir sem internet depois da primeira visita.
 //  - arquivos pesados e que não mudam (vendor/, modelos/): cache primeiro
 //  - o resto (páginas, scripts): rede primeiro, cache se estiver sem internet (assim as atualizações chegam sozinhas)
-const VERSAO = "falatu-app-v2";
+const VERSAO = "falatu-app-v3";
 const PESADOS = /\/(vendor|modelos)\//;
 const BASICO = ["./", "index.html", "app.css", "app.js", "editor.js", "lateral.js", "manifest.webmanifest", "icone.png", "icone-180.png", "favicon.png",
-  "js/boot.js", "js/local.js", "js/banco.js", "js/pdf.js", "js/segmentar.js", "js/kokoro.js", "js/kokoro-worker.js", "js/normalizar.js", "js/extenso.js", "js/g2p.js", "js/importar.js",
+  "js/boot.js", "js/local.js", "js/banco.js", "js/pdf.js", "js/segmentar.js", "js/kokoro.js", "js/kokoro-worker.js", "js/normalizar.js", "js/extenso.js", "js/g2p.js", "js/importar.js", "js/nuvem.js",
   "vendor/pdfjs/pdf.min.mjs", "vendor/pdfjs/pdf.worker.min.mjs"];
 
 self.addEventListener("install", e => {

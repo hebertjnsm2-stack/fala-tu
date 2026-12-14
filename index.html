@@ -24,6 +24,7 @@
     <button data-acao="texto"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg>Colar texto</button>
     <button data-acao="pdf"><svg viewBox="0 0 24 24"><path d="M12 16V4m0 0L7 9m5-5 5 5M4 16v4h16v-4"/></svg>Enviar PDF</button>
     <button data-acao="importar"><svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg>Importar do computador</button>
+    <button data-acao="nuvem"><svg viewBox="0 0 24 24"><path d="M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 9.5 4.3 4.3 0 0 1 17.5 18H7z"/></svg>Puxar da nuvem</button>
     <button data-acao="biblioteca"><svg viewBox="0 0 24 24"><path d="M5 4v16M10 4v16M15 5l4 15"/></svg>Biblioteca</button>
     <div class="secao" hidden>Recursos</div>
     <button data-acao="clonar" hidden><svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Clonar voz</button>
@@ -43,7 +44,13 @@
       <h1>Biblioteca</h1>
       <input id="buscaBiblioteca" type="search" placeholder="Buscar documento">
     </header>
-    <div id="soltar" class="soltar">Solte um PDF aqui, ou use <b>Enviar PDF</b> / <b>Colar texto</b></div>
+    <div class="acoes-biblioteca">
+      <button class="destaque" data-acao="nuvem"><svg viewBox="0 0 24 24"><path d="M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 9.5 4.3 4.3 0 0 1 17.5 18H7z"/></svg>Puxar da nuvem (GitHub)</button>
+      <button data-acao="pdf"><svg viewBox="0 0 24 24"><path d="M12 16V4m0 0L7 9m5-5 5 5M4 16v4h16v-4"/></svg>Enviar PDF</button>
+      <button data-acao="texto"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg>Colar texto</button>
+      <button data-acao="importar"><svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg>Importar arquivo do PC</button>
+    </div>
+    <div id="soltar" class="soltar">No computador, você também pode soltar um PDF aqui.</div>
     <div id="listaDocs" class="docs"></div>
   </section>
 
@@ -107,6 +114,22 @@
 </div>
 
 <!-- Modal texto -->
+<dialog id="dlgNuvem">
+  <h2>Puxar a biblioteca da nuvem</h2>
+  <p class="ajuda">Traz seus PDFs e textos de um repositório do GitHub, sem precisar do computador ligado. O repositório pode ser <b>privado</b>: o token abaixo só permite <b>ler</b> esse repositório e fica guardado só neste aparelho.</p>
+  <input id="nuvemRepo" placeholder="Repositório (ex.: usuario/fala-tu-biblioteca)" autocapitalize="off" autocorrect="off" spellcheck="false">
+  <input id="nuvemToken" type="password" placeholder="Token de leitura (github_pat_...)" autocapitalize="off" autocorrect="off" spellcheck="false">
+  <p class="ajuda"><b>Como criar o token (1 minuto, pelo Safari do iPhone):</b></p>
+  <ol class="ajuda">
+    <li>Abra <b>github.com/settings/personal-access-tokens/new</b> e entre na sua conta.</li>
+    <li>Nome: <b>Fala tu</b>. Validade: a que preferir.</li>
+    <li>Em <b>Repository access</b> escolha <b>Only select repositories</b> e marque só o repositório da biblioteca.</li>
+    <li>Em <b>Permissions → Repository → Contents</b> escolha <b>Read-only</b>.</li>
+    <li>Toque em <b>Generate token</b>, copie o código e cole aqui.</li>
+  </ol>
+  <div class="acoes"><button class="bt-sec" data-fechar>Fechar</button><button class="bt" id="btNuvem">Puxar agora</button></div>
+</dialog>
+
 <dialog id="dlgTexto">
   <h2>Colar texto</h2>
   <input id="tituloTexto" placeholder="Título (opcional)">

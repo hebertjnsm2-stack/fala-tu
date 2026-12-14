@@ -130,6 +130,28 @@ $("#arquivoImport").addEventListener("change", async e => {
     mostrarBiblioteca();
   } catch (err) { toast(err.message, true, 10000); }
 });
+function resumoImport(r) {
+  const partes = [`${r.novos} documento(s) importado(s)`];
+  if (r.jaExistiam) partes.push(`${r.jaExistiam} já estavam aqui`);
+  if (r.falhas.length) partes.push(`${r.falhas.length} com problema: ${r.falhas.join("; ")}`);
+  return partes.join(" · ") + ".";
+}
+function abrirNuvem() {
+  let c = {}; try { c = JSON.parse(localStorage.getItem("falatu_nuvem") || "{}"); } catch {}
+  $("#nuvemRepo").value = c.repo || ""; $("#nuvemToken").value = c.token || "";
+  $("#dlgNuvem").showModal();
+}
+$("#btNuvem").addEventListener("click", async () => {
+  const repo = $("#nuvemRepo").value, token = $("#nuvemToken").value;
+  $("#dlgNuvem").close();
+  toast("Falando com o GitHub…", false, 600000);
+  try {
+    const r = await Local.sincronizar({ repo, token }, m => toast(m, false, 600000));
+    try { localStorage.setItem("falatu_nuvem", JSON.stringify({ repo, token })); } catch {}
+    toast(resumoImport(r), r.falhas.length > 0, 12000);
+    mostrarBiblioteca();
+  } catch (err) { toast(err.message, true, 12000); }
+});
 $("#arquivoPdf").addEventListener("change", e => { if (e.target.files[0]) enviarPdf(e.target.files[0]); e.target.value = ""; });
 const zona = $("#telaBiblioteca");
 zona.addEventListener("dragover", e => { e.preventDefault(); $("#soltar").classList.add("ativo"); });
@@ -147,6 +169,7 @@ document.addEventListener("click", e => {
   if (acao === "texto") { $("#tituloTexto").value = ""; $("#corpoTexto").value = ""; $("#dlgTexto").showModal(); $("#corpoTexto").focus(); }
   if (acao === "pdf") $("#arquivoPdf").click();
   if (acao === "importar") $("#arquivoImport").click();
+  if (acao === "nuvem") abrirNuvem();
   if (acao === "biblioteca") mostrarBiblioteca();
   if (acao === "clonar") { $("#painelVozes").hidden = true; abrirClonagem(); }
   if (acao === "mp3") abrirMp3();

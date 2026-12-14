@@ -279,3 +279,11 @@ dialog textarea { height: 280px; resize: vertical; line-height: 1.5; }
   .painel { width: 100%; }
   .docs { grid-template-columns: 1fr; }
 }
+
+/* ---------- ações da Biblioteca (aparecem com texto em qualquer tamanho de tela) ---------- */
+.acoes-biblioteca { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 14px; }
+.acoes-biblioteca button { display: inline-flex; align-items: center; gap: 8px; padding: 11px 16px; font-size: 15px; font-weight: 600;
+  background: var(--painel2); border: 1px solid var(--linha); border-radius: 10px; color: var(--texto); }
+.acoes-biblioteca button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.acoes-biblioteca button.destaque { border-color: var(--acento); color: var(--acento2); }
+.ajuda ol { margin: 8px 0 12px 18px; padding: 0; line-height: 1.55; }
