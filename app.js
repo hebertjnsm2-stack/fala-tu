@@ -138,7 +138,7 @@ function resumoImport(r) {
 }
 function abrirNuvem() {
   let c = {}; try { c = JSON.parse(localStorage.getItem("falatu_nuvem") || "{}"); } catch {}
-  $("#nuvemRepo").value = c.repo || ""; $("#nuvemToken").value = c.token || "";
+  $("#nuvemRepo").value = c.repo || "hebertjnsm2-stack/fala-tu-biblioteca"; $("#nuvemToken").value = c.token || "";
   $("#dlgNuvem").showModal();
 }
 $("#btNuvem").addEventListener("click", async () => {
