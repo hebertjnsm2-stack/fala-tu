@@ -1,0 +1,41 @@
+// Service worker do Fala tu.: deixa o app abrir sem internet depois da primeira visita.
+//  - arquivos pesados e que não mudam (vendor/, modelos/): cache primeiro
+//  - o resto (páginas, scripts): rede primeiro, cache se estiver sem internet (assim as atualizações chegam sozinhas)
+const VERSAO = "falatu-app-v1";
+const PESADOS = /\/(vendor|modelos)\//;
+const BASICO = ["./", "index.html", "app.css", "app.js", "editor.js", "lateral.js", "manifest.webmanifest", "icone.png", "icone-180.png", "favicon.png",
+  "js/boot.js", "js/local.js", "js/banco.js", "js/pdf.js", "js/segmentar.js", "js/kokoro.js", "js/kokoro-worker.js", "js/normalizar.js", "js/extenso.js", "js/g2p.js",
+  "vendor/pdfjs/pdf.min.mjs", "vendor/pdfjs/pdf.worker.min.mjs"];
+
+self.addEventListener("install", e => {
+  e.waitUntil(caches.open(VERSAO).then(c => Promise.allSettled(BASICO.map(u => c.add(u)))).then(() => self.skipWaiting()));
+});
+self.addEventListener("activate", e => {
+  e.waitUntil((async () => {
+    for (const k of await caches.keys()) if (k !== VERSAO && k !== "falatu-modelos") await caches.delete(k);
+    await self.clients.claim();
+  })());
+});
+self.addEventListener("fetch", e => {
+  const r = e.request;
+  if (r.method !== "GET" || new URL(r.url).origin !== location.origin || r.headers.has("range")) return;
+  e.respondWith((async () => {
+    const cache = await caches.open(VERSAO);
+    if (PESADOS.test(r.url)) {
+      const guardado = await caches.match(r);
+      if (guardado) return guardado;
+      const resp = await fetch(r);
+      if (resp.ok && !r.url.includes("/modelos/modelo.")) cache.put(r, resp.clone());   // o modelo é guardado pelo worker (falatu-modelos)
+      return resp;
+    }
+    try {
+      const resp = await fetch(r);
+      if (resp.ok) cache.put(r, resp.clone());
+      return resp;
+    } catch {
+      const guardado = await cache.match(r, { ignoreSearch: true }) || (r.mode === "navigate" ? await cache.match("index.html") : null);
+      if (guardado) return guardado;
+      throw new Error("sem internet e sem cópia");
+    }
+  })());
+});

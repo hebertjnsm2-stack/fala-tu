@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fala tu.</title>
+<link rel="icon" href="favicon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<script src="lateral.js"></script>
+<link rel="apple-touch-icon" href="icone-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Fala tu.">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#16171b">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<aside id="lateral">
+  <div class="marca"><img class="logo" src="icone.png" alt="">Fala tu.
+    <button class="icone bt-lateral" data-lateral title="Recolher o menu (Ctrl+B)" aria-label="Recolher o menu" aria-expanded="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
+  </div>
+  <nav>
+    <button data-acao="texto"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg>Colar texto</button>
+    <button data-acao="pdf"><svg viewBox="0 0 24 24"><path d="M12 16V4m0 0L7 9m5-5 5 5M4 16v4h16v-4"/></svg>Enviar PDF</button>
+    <button data-acao="biblioteca"><svg viewBox="0 0 24 24"><path d="M5 4v16M10 4v16M15 5l4 15"/></svg>Biblioteca</button>
+    <div class="secao" hidden>Recursos</div>
+    <button data-acao="clonar" hidden><svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Clonar voz</button>
+    <button data-acao="mp3" hidden><svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg>Baixar MP3</button>
+    <button data-acao="iphone" id="btIphone" hidden><svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg>Usar no iPhone</button>
+  </nav>
+  <div id="motores" class="motores"></div>
+  <input type="file" id="arquivoPdf" accept="application/pdf" hidden>
+</aside>
+
+<main id="principal">
+  <!-- Biblioteca -->
+  <section id="telaBiblioteca" class="tela">
+    <header class="topo-biblioteca">
+      <button class="icone bt-abrir-lateral" data-lateral title="Mostrar o menu (Ctrl+B)" aria-label="Mostrar o menu" aria-expanded="false"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
+      <h1>Biblioteca</h1>
+      <input id="buscaBiblioteca" type="search" placeholder="Buscar documento">
+    </header>
+    <div id="soltar" class="soltar">Solte um PDF aqui, ou use <b>Enviar PDF</b> / <b>Colar texto</b></div>
+    <div id="listaDocs" class="docs"></div>
+  </section>
+
+  <!-- Leitor -->
+  <section id="telaLeitor" class="tela" hidden>
+    <header class="barra">
+      <div class="barra-esq">
+        <button class="icone bt-abrir-lateral" data-lateral title="Mostrar o menu (Ctrl+B)" aria-label="Mostrar o menu" aria-expanded="false"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
+        <button class="icone" id="btVoltarBib" title="Biblioteca"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      </div>
+      <div class="titulo-doc" id="tituloDoc"></div>
+      <div class="controles">
+        <button class="avatar" id="btVoz" title="Trocar voz"><span id="avatarVoz">A</span></button>
+        <button class="icone" id="btAnterior" title="Frase anterior (←)"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.3-5.7M4 4v4h4"/></svg></button>
+        <button class="play" id="btPlay" title="Ler / pausar (espaço)">
+          <svg class="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+          <svg class="i-pausa" viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>
+          <span class="giro"></span>
+        </button>
+        <button class="icone" id="btProxima" title="Próxima frase (→)"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v4h-4"/></svg></button>
+        <div class="menu-vel">
+          <button class="vel" id="btVel">1.0x</button>
+          <div class="pop" id="popVel" hidden></div>
+        </div>
+      </div>
+      <div class="ferramentas">
+        <button class="icone" id="btCC" title="Legenda"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M10 10.5a2 2 0 1 0 0 3M16 10.5a2 2 0 1 0 0 3"/></svg></button>
+        <button class="icone" id="btZoomMenos" title="Diminuir"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M8.5 11h5M20 20l-4.5-4.5"/></svg></button>
+        <button class="icone" id="btZoomMais" title="Aumentar"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M8.5 11h5M11 8.5v5M20 20l-4.5-4.5"/></svg></button>
+        <div class="busca">
+          <input id="buscaDoc" type="search" placeholder="Buscar no texto">
+          <span id="buscaInfo"></span>
+        </div>
+      </div>
+      <div class="progresso">
+        <span id="tempoFeito">0:00</span>
+        <input type="range" id="barraProg" min="0" max="1" value="0">
+        <span id="tempoTotal">0:00</span>
+      </div>
+    </header>
+    <div id="aviso" class="aviso" hidden></div>
+    <div id="barraTexto" class="barra-texto" hidden>
+      <button class="bt-sec" id="btEditar" title="Editar o texto: digitar, colar, apagar, desfazer (Esc volta à leitura)" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg><span>Editar texto</span></button>
+      <button class="bt-sec" id="btAoFim" title="Cola, no fim do texto, o que você copiou (Ctrl+V)"><svg viewBox="0 0 24 24"><path d="M4 6h12M4 11h9M4 16h6M18 13v8M14 17h8"/></svg><span>Adicionar texto ao final</span></button>
+      <span id="estadoSalvo" class="estado-salvo" role="status" aria-live="polite"></span>
+      <span id="dicaEditor" class="dica-editor"></span>
+    </div>
+    <div id="leitura" class="leitura"></div>
+    <div id="editorTexto" class="editor-texto" hidden></div>
+    <button id="voltarLeitura" class="voltar-leitura" hidden>Voltar à leitura</button>
+    <div id="contaPagina" class="conta-pagina"></div>
+    <div id="legenda" class="legenda" hidden></div>
+  </section>
+</main>
+
+<!-- Painel de vozes -->
+<div id="painelVozes" class="painel" hidden>
+  <div class="painel-topo"><h2>Vozes</h2><button class="icone fechar" data-fechar>✕</button></div>
+  <div id="listaVozes"></div>
+  <button class="bt-sec largo" data-acao="clonar">+ Clonar uma voz</button>
+</div>
+
+<!-- Modal texto -->
+<dialog id="dlgTexto">
+  <h2>Colar texto</h2>
+  <input id="tituloTexto" placeholder="Título (opcional)">
+  <textarea id="corpoTexto" placeholder="Cole aqui o texto que você quer ouvir"></textarea>
+  <div class="acoes"><button class="bt-sec" data-fechar>Cancelar</button><button class="bt-sec" id="btCriarEditar" title="Cria o documento (pode ficar vazio) e abre para editar">Criar e editar</button><button class="bt" id="btSalvarTexto">Ler agora</button></div>
+</dialog>
+
+<!-- Modal clonar -->
+<dialog id="dlgClonar">
+  <h2>Clonar voz</h2>
+  <p class="ajuda">Leia as frases abaixo em voz alta, num lugar silencioso, por <b>15 a 30 segundos</b>. Fale no seu jeito normal: é assim que a voz clonada vai soar.</p>
+  <input id="nomeVoz" placeholder="Nome da voz (ex.: Minha voz)">
+  <div class="frases-guia">
+    <div class="frases-topo"><span>Frases para ler</span><button class="bt-sec mini" id="btTrocarFrases">Trocar frases</button></div>
+    <div id="frasesGuia"></div>
+  </div>
+  <div class="gravador">
+    <div id="tempoGrav">0:00</div>
+    <canvas id="ondaGrav" width="420" height="48"></canvas>
+    <button class="bt-grav" id="btGravar" title="Gravar"><svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+    <div class="ajuda" id="statusGrav">Toque para começar a gravar.</div>
+    <audio id="ouvirGrav" controls hidden></audio>
+  </div>
+  <label class="arquivo-audio">ou envie um arquivo de áudio (WAV, MP3, OGG, FLAC) <input type="file" id="arquivoVoz" accept="audio/*"></label>
+  <label class="check"><input type="checkbox" id="permVoz"> Confirmo que esta voz é minha ou que tenho permissão para usá-la.</label>
+  <div class="acoes"><button class="bt-sec" data-fechar>Cancelar</button><button class="bt" id="btClonar" disabled>Clonar</button></div>
+</dialog>
+
+<!-- Modal MP3 -->
+<dialog id="dlgMp3">
+  <h2>Baixar MP3</h2>
+  <p class="ajuda" id="mp3Doc"></p>
+  <div class="linha"><label>Da página <input type="number" id="mp3De" min="1" value="1"></label><label>até <input type="number" id="mp3Ate" min="1" value="1"></label></div>
+  <p class="ajuda" id="mp3Estimativa"></p>
+  <div id="mp3Prog" class="prog-mp3" hidden><div></div></div>
+  <p class="ajuda" id="mp3Status"></p>
+  <div class="acoes"><button class="bt-sec" id="btMp3Fechar">Fechar</button><button class="bt" id="btMp3">Gerar MP3</button></div>
+</dialog>
+
+<!-- Modal iPhone -->
+<dialog id="dlgIphone">
+  <h2>Usar no iPhone</h2>
+  <p class="ajuda">Provisório, enquanto o app de iPhone não fica pronto: o iPhone usa o Fala tu. <b>deste computador</b> pela Wi-Fi. O computador precisa estar ligado, com o Fala tu. aberto, na mesma Wi-Fi do iPhone.</p>
+  <label class="check"><input type="checkbox" id="redeAtiva"> Permitir acesso pelo iPhone</label>
+  <div id="redeInfo" hidden>
+    <p class="ajuda" style="margin-top:14px"><b>1. Só na primeira vez — preparar o iPhone.</b> O app da Tela de Início do iPhone só abre conexão segura (HTTPS); para isso o iPhone precisa confiar neste computador. Abra no <b>Safari</b> do iPhone e siga os 3 passos da página:</p>
+    <div class="link-rede"><code id="redeInstalar"></code><button class="bt-sec mini" data-copiar="redeInstalar">Copiar</button></div>
+    <p class="ajuda"><b>2. Abrir o Fala tu.</b> Depois de preparado, abra este link no <b>Safari</b> e toque em <b>Compartilhar → Adicionar à Tela de Início</b>. Se já tinha adicionado o link antigo (http), apague o ícone antigo e adicione de novo por este. O link tem uma senha: não compartilhe.</p>
+    <div class="link-rede"><code id="redeLink"></code><button class="bt-sec mini" data-copiar="redeLink">Copiar</button></div>
+    <p class="ajuda"><b>Se o Windows perguntar sobre o Firewall</b>, marque <b>Redes privadas</b> e clique em Permitir.</p>
+    <p class="ajuda"><b>Limites do modo provisório:</b> com a tela do iPhone bloqueada a leitura para ao fim da frase.</p>
+  </div>
+  <div class="acoes"><button class="bt-sec" data-fechar>Fechar</button></div>
+</dialog>
+
+<div id="desligado" class="desligado" hidden>
+  <div><b>O motor de voz foi fechado.</b><br>Feche esta janela e abra o <b>Fala tu.</b> de novo pelo atalho. Sua biblioteca e o ponto onde você parou estão salvos.</div>
+</div>
+<div id="toast" class="toast" hidden></div>
+<script src="editor.js"></script>
+<script type="module" src="js/boot.js"></script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+{
+  "name": "Fala tu.",
+  "short_name": "Fala tu.",
+  "lang": "pt-BR",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#16171b",
+  "theme_color": "#16171b",
+  "icons": [
+    { "src": "icone-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "icone.png", "sizes": "128x128", "type": "image/png" }
+  ]
+}
