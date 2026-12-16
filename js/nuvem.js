@@ -14,7 +14,8 @@ export async function sincronizar({ repo, token }, aviso = () => {}) {
   const h = { Accept: "application/vnd.github.raw+json", "X-GitHub-Api-Version": "2022-11-28" };
   if (token?.trim()) h.Authorization = "Bearer " + token.trim();
   const buscar = async (caminho) => {
-    const r = await fetch(`${API()}${repo}/contents/${caminho.split("/").map(encodeURIComponent).join("/")}`, { headers: h });
+    // sem cache: senão o Safari pode mostrar a lista antiga por um minuto depois que o PC enviou
+    const r = await fetch(`${API()}${repo}/contents/${caminho.split("/").map(encodeURIComponent).join("/")}`, { headers: h, cache: "no-store" });
     if (r.status === 401) throw new Error("O GitHub não aceitou o token. Confira se copiou inteiro e se não expirou.");
     if (r.status === 404) throw new Error(caminho === "biblioteca.json"
       ? "Não achei a biblioteca nesse repositório. Confira o nome e se o token tem acesso a ele."
@@ -26,9 +27,13 @@ export async function sincronizar({ repo, token }, aviso = () => {}) {
   aviso("Conferindo a biblioteca na nuvem…");
   const cab = await (await buscar("biblioteca.json")).json();
   const obterPdfDe = (d, prefixo) => async () => {
-    aviso(`${prefixo} (baixando o PDF…)`);
-    const r = await buscar(d.pdf);
-    return new Blob([await r.arrayBuffer()], { type: "application/pdf" });
+    const arquivos = d.partes || [d.pdf], blocos = [];
+    for (const [k, caminho] of arquivos.entries()) {
+      aviso(`${prefixo} (baixando o PDF${arquivos.length > 1 ? `, parte ${k + 1} de ${arquivos.length}` : ""}…)`);
+      blocos.push(await (await buscar(caminho)).arrayBuffer());
+    }
+    return new Blob(blocos, { type: "application/pdf" });
   };
-  return trazerDocs(cab.docs, obterPdfDe, aviso);
+  const res = await trazerDocs(cab.docs, obterPdfDe, aviso);
+  return { ...res, total: cab.docs.length, gerado: cab.gerado };
 }

@@ -123,17 +123,19 @@ $("#arquivoImport").addEventListener("change", async e => {
   toast("Lendo a biblioteca do computador…", false, 600000);
   try {
     const r = await Local.importar(arq, m => toast(m, false, 600000));
-    const partes = [`${r.novos} documento(s) importado(s)`];
-    if (r.jaExistiam) partes.push(`${r.jaExistiam} já estavam aqui`);
-    if (r.falhas.length) partes.push(`${r.falhas.length} com problema: ${r.falhas.join("; ")}`);
-    toast(partes.join(" · ") + ".", r.falhas.length > 0, 12000);
+    toast(resumoImport(r), r.falhas.length > 0, 12000);
     mostrarBiblioteca();
   } catch (err) { toast(err.message, true, 10000); }
 });
 function resumoImport(r) {
-  const partes = [`${r.novos} documento(s) importado(s)`];
+  const partes = [];
+  if (r.novos) partes.push(`${r.novos} documento(s) novo(s)`);
+  if (r.atualizados) partes.push(`${r.atualizados} atualizado(s)`);
+  if (!r.novos && !r.atualizados && !r.falhas.length) partes.push("Nada novo para trazer");
   if (r.jaExistiam) partes.push(`${r.jaExistiam} já estavam aqui`);
   if (r.falhas.length) partes.push(`${r.falhas.length} com problema: ${r.falhas.join("; ")}`);
+  const g = r.gerado && new Date(r.gerado);
+  if (g && !isNaN(g)) partes.push(`o PC enviou a nuvem em ${g.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}`);
   return partes.join(" · ") + ".";
 }
 function abrirNuvem() {
