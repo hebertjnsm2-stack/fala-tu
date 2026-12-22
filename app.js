@@ -44,15 +44,15 @@ function fmtTempo(s) {
 }
 function esc(s) { return s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 function vozAtual() { return vozes.find(v => v.id === pref.voz) || vozes[0]; }
-function motorDaVoz(id) { return id.startsWith("kokoro:") ? "kokoro" : "xtts"; }
+function motorDaVoz(id) { return id.startsWith("kokoro:") ? "kokoro" : id.startsWith("nuvem:") ? "nuvem" : "xtts"; }
 
 // ---------------- motores (status) ----------------
 async function atualizarMotores() {
   try {
     const s = await api("/api/status");
     statusMotores = s.motores;
-    const nomes = { sistema: "Vozes do iPhone", kokoro: "Voz natural" };
-    const txt = { pronto: "pronto", carregando: "carregando…", desligado: "aguardando", "sob demanda": "só quando usada", erro: "falhou" };
+    const nomes = { nuvem: "Vozes da Microsoft", sistema: "Vozes do iPhone", kokoro: "Voz natural" };
+    const txt = { pronto: "pronto", carregando: "carregando…", desligado: "aguardando", "sob demanda": "só quando usada", erro: "falhou", "sem internet": "sem internet (lendo com a voz do iPhone)" };
     const rapidez = k => (v => v === "pronto" && s.fila?.velocidade?.[k] ? ` · gera ${String(s.fila.velocidade[k]).replace(".", ",")}x` : "");
     $("#motores").innerHTML = Object.entries(s.motores).map(([k, v]) =>
       `<div class="m ${v}" title="${esc(s.erros[k] || "")}"><span class="ponto"></span>${nomes[k]}: ${txt[v]}${rapidez(k)(v)}</div>`).join("");
@@ -150,8 +150,9 @@ $("#btNuvem").addEventListener("click", async () => {
   try {
     const r = await Local.sincronizar({ repo, token }, m => toast(m, false, 600000));
     try { localStorage.setItem("falatu_nuvem", JSON.stringify({ repo, token })); } catch {}
-    toast(resumoImport(r), r.falhas.length > 0, 12000);
+    toast(resumoImport(r) + (r.vozMicrosoft ? " Vozes da Microsoft ligadas." : ""), r.falhas.length > 0, 12000);
     mostrarBiblioteca();
+    if (r.vozMicrosoft) { await carregarVozes(); atualizarMotores(); }
   } catch (err) { toast(err.message, true, 12000); }
 });
 $("#arquivoPdf").addEventListener("change", e => { if (e.target.files[0]) enviarPdf(e.target.files[0]); e.target.value = ""; });
@@ -408,7 +409,9 @@ const leitor = {
           }
           this.mensagemEspera = null;
           const pesos = (r.headers.get("X-Pesos") || "").split(",").map(Number).filter(n => n > 0);
-          return { url: URL.createObjectURL(await r.blob()), pesos };
+          const tempos = (r.headers.get("X-Tempos") || "").split(",").filter(x => x !== "").map(Number);
+          const fim = +r.headers.get("X-Fim") || null;   // vozes da Microsoft: fim da fala (o MP3 traz silêncio depois)
+          return { url: URL.createObjectURL(await r.blob()), pesos, tempos, fim };
         } catch (e) {
           this.buffers.delete(i);
           throw e.name === "AbortError" ? new Error("cancelado") : e;
@@ -512,6 +515,7 @@ const leitor = {
     this.tocando = true; this.ui();
     const i = this.idx, ger = this.geracao;
     if (pref.voz.startsWith("sistema:")) { this.esperando = false; this.ui(); this.falarSistema(i, ger); return; }
+    if (pref.voz.startsWith("nuvem:") && Local.microsoft.semRede() && !this.buffers.has(i)) { this.lerSemRede(i, ger); return; }
     const faltava = !this.buffers.has(i);
     this.esperando = faltava; this.ui();
     this.planejar();                                   // manda a janela ao servidor já, sem esperar
@@ -525,7 +529,9 @@ const leitor = {
         if (!(await this.acumular(i, ger))) return;
       }
     } catch (e) {
-      if (e.message !== "cancelado") { toast(e.message, true, 8000); this.pausar(); }
+      if (e.message === "cancelado") return;
+      if (pref.voz.startsWith("nuvem:") && Local.microsoft.semRede()) { if (ger === this.geracao && i === this.idx && this.tocando) this.lerSemRede(i, ger); return; }
+      toast(e.message, true, 8000); this.pausar();
       return;
     } finally { clearInterval(aviso); }
     if (ger !== this.geracao || i !== this.idx || !this.tocando) return;
@@ -536,10 +542,18 @@ const leitor = {
     const a = this.audio;
     this.audios.forEach(x => { if (x !== a) x.pause(); });
     a.defaultPlaybackRate = a.playbackRate = pref.vel; a.preservesPitch = true;
-    this.pesosAtuais = aud.pesos;
+    this.pesosAtuais = aud.pesos; this.temposAtuais = aud.tempos; this.fimAtual = aud.fim; this._encerrou = false;
     try { await a.play(); } catch { this.pausar(); return; }
     this.limparAntigos(); this.antecipar();
     this.salvarPosicao();
+  },
+
+  // vozes da Microsoft sem internet: lê esta frase com a voz do iPhone (a próxima tenta a Microsoft de novo depois de ~45 s)
+  lerSemRede(i, ger) {
+    if (!this._avisouSemRede || Date.now() - this._avisouSemRede > 120000) {
+      toast("Sem internet: lendo com a voz do iPhone até a conexão voltar.", false, 5000); this._avisouSemRede = Date.now();
+    }
+    this.esperando = false; this.ui(); this.falarSistema(i, ger);
   },
 
   // ---- voz do próprio iPhone (Web Speech): sem rede, sem download, destaque palavra a palavra ----
@@ -551,7 +565,7 @@ const leitor = {
     const meu = this._falaId = (this._falaId || 0) + 1;
     const vale = () => meu === this._falaId && ger === this.geracao && this.tocando;
     const u = new SpeechSynthesisUtterance(falado);
-    const v = Local.vozSistema(pref.voz);
+    const v = Local.vozSistema(pref.voz.startsWith("sistema:") ? pref.voz : (vozes.find(x => x.motor === "sistema")?.id || ""));
     u.lang = v?.lang || "pt-BR"; if (v) u.voice = v;
     u.rate = Math.min(Math.max(pref.vel, 0.5), 3);
     u.onboundary = e => {
@@ -630,12 +644,20 @@ const leitor = {
     const f = this.frases[this.idx]; if (!f) return;
     // palavra aproximada: proporção do tamanho FALADO de cada palavra ("1.250" dura como "mil duzentos e cinquenta")
     const palavras = f.t.split(" ");
-    const pesos = this.pesosAtuais?.length === palavras.length ? this.pesosAtuais : palavras.map(p => p.length + 1);
-    const total = pesos.reduce((a, b) => a + b, 0);
-    let acum = 0, w = 0;
-    for (; w < palavras.length; w++) { acum += pesos[w]; if (acum / total >= frac) break; }
+    let w = 0;
+    if (this.temposAtuais?.length === palavras.length) {   // vozes da Microsoft: tempo real de cada palavra
+      const t = a.currentTime + 0.04;
+      while (w < palavras.length - 1 && this.temposAtuais[w + 1] <= t) w++;
+    } else {
+      const pesos = this.pesosAtuais?.length === palavras.length ? this.pesosAtuais : palavras.map(p => p.length + 1);
+      const total = pesos.reduce((a, b) => a + b, 0);
+      let acum = 0;
+      for (; w < palavras.length; w++) { acum += pesos[w]; if (acum / total >= frac) break; }
+    }
     this.palavra(Math.min(w, palavras.length - 1));
     this.atualizarTempo(a.currentTime / a.playbackRate);
+    // o MP3 da Microsoft termina com ~1 s de silêncio: passa para a próxima frase logo depois da última palavra
+    if (this.fimAtual && !this._encerrou && a.currentTime >= this.fimAtual + 0.15 && this.tocando) { this._encerrou = true; a.pause(); this.aoTerminar(); }
   },
 
   atualizarTempo(extra = 0) {
@@ -1122,17 +1144,17 @@ const PREVIA = "Olá! Eu vou ler o seu material de estudo. Vamos começar?";
 let previa = new Audio();
 async function carregarVozes() {
   vozes = await api("/api/vozes");
-  const melhor = vozes.find(v => v.motor === "sistema") || vozes.find(v => v.id === "kokoro:pf_dora") || vozes[0];   // a lista do sistema já vem da melhor para a pior
+  const melhor = vozes.find(v => v.id === "nuvem:pt-BR-FranciscaNeural") || vozes.find(v => v.motor === "sistema") || vozes.find(v => v.id === "kokoro:pf_dora") || vozes[0];   // Microsoft (se ligada); a lista do sistema já vem da melhor para a pior
   // versão anterior escolhia a 1ª voz em ordem alfabética (podia ser uma robótica): refaz a escolha uma vez
   if (!pref.vozMig) { pref.vozMig = 1; if (!pref.voz || pref.voz.startsWith("sistema:")) { pref.voz = ""; pref.vozAuto = true; } salvarPref(); }
-  if (!vozes.find(v => v.id === pref.voz) || (pref.vozAuto && melhor?.motor === "sistema" && pref.voz !== melhor.id)) {
+  if (!vozes.find(v => v.id === pref.voz) || (pref.vozAuto && (melhor?.motor === "sistema" || melhor?.motor === "nuvem") && pref.voz !== melhor.id)) {
     pref.voz = melhor?.id; pref.vozAuto = true; salvarPref();
   }
   const v = vozAtual();
   $("#avatarVoz").textContent = v ? v.nome[0] : "?";
   $("#btVoz").title = v ? `Voz: ${v.nome}` : "Voz";
   mostrarDiagVozes();
-  const grupos = [["sistema", "Vozes do iPhone (instantâneas)"], ["kokoro", "Vozes naturais (mais bonitas, mais pesadas)"], ["clonada", "Suas vozes clonadas"], ["xtts", "Outras vozes"]];
+  const grupos = [["nuvem", "Vozes da Microsoft (mais naturais, precisam de internet)"], ["sistema", "Vozes do iPhone (instantâneas)"], ["kokoro", "Vozes naturais (mais bonitas, mais pesadas)"], ["clonada", "Suas vozes clonadas"], ["xtts", "Outras vozes"]];
   $("#listaVozes").innerHTML = grupos.map(([g, titulo]) => {
     const lista = vozes.filter(x => g === "clonada" ? x.tipo === "clonada" : x.tipo === "pronta" && x.motor === g);
     if (!lista.length) return "";

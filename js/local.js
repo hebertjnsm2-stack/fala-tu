@@ -4,6 +4,7 @@ import { banco } from "./banco.js";
 import { agrupar, montarEstrutura, posPorOffset } from "./segmentar.js";
 import { extrairPdf, imagemPagina, esquecerPdf } from "./pdf.js";
 import { kokoro, VOZES_NATURAIS } from "./kokoro.js";
+import { microsoft, VOZES_MICROSOFT } from "./microsoft.js";
 import { normalizar } from "./normalizar.js";
 import { importar } from "./importar.js";
 import { sincronizar } from "./nuvem.js";
@@ -138,8 +139,19 @@ async function salvarTexto(id, t) {
   return json(res);
 }
 
+async function falarMicrosoft(texto, voz, sinal) {
+  try {
+    const r = await microsoft.falar(String(texto).slice(0, 2000), voz, sinal);
+    return new Response(r.blob, { headers: { "content-type": "audio/mpeg", "X-Tempos": (r.tempos || []).join(","), "X-Fim": String(r.fim || "") } });
+  } catch (e) {
+    if (e.name === "AbortError") return new Response(null, { status: 499 });
+    return json({ erro: e.message, estado: "erro", semRede: !!e.semRede }, 503);
+  }
+}
+
 async function falar(corpo, sinal) {
   const { texto, voz } = corpo;
+  if (voz?.startsWith("nuvem:")) return falarMicrosoft(texto, voz, sinal);
   if (!voz?.startsWith("kokoro:")) return json({ erro: "Essa voz toca direto no iPhone.", estado: "erro" }, 400);
   if (kokoro.estado === "erro") return json({ erro: kokoro.msg, estado: "erro" }, 503);
   if (kokoro.estado !== "pronto") { kokoro.iniciar(); return json({ erro: kokoro.msg || "Carregando a voz natural…", estado: "carregando" }, 503); }
@@ -153,6 +165,7 @@ async function falar(corpo, sinal) {
 }
 
 async function preparar(corpo) {
+  if (corpo.voz?.startsWith("nuvem:")) return json(microsoft.preparar(corpo.textos.map(t => String(t).slice(0, 2000)), corpo.voz));
   if (!corpo.voz?.startsWith("kokoro:")) return json({ prontas: 0, segundos: 0, gerando: false, velocidade: null });
   if (kokoro.estado === "erro") return json({ erro: kokoro.msg, estado: "erro" }, 503);
   if (kokoro.estado !== "pronto") { kokoro.iniciar(); return json({ erro: kokoro.msg || "Carregando a voz natural…", estado: "carregando" }, 503); }
@@ -163,13 +176,15 @@ async function rotear(metodo, caminho, opt) {
   let m;
   if (caminho === "/status") {
     const est = { desligado: "sob demanda", carregando: "carregando", pronto: "pronto", erro: "erro" }[kokoro.estado];
-    return json({ motores: { sistema: "pronto", kokoro: est }, erros: { kokoro: kokoro.estado === "erro" ? kokoro.msg : "" },
-      fila: { velocidade: { kokoro: kokoro.rtf() } }, msg: kokoro.estado === "carregando" ? kokoro.msg : "" });
+    const motores = { sistema: "pronto", kokoro: est }, erros = { kokoro: kokoro.estado === "erro" ? kokoro.msg : "" };
+    if (microsoft.configurada) { motores.nuvem = microsoft.semRede() ? "sem internet" : "pronto"; erros.nuvem = microsoft.erro; }
+    return json({ motores, erros, fila: { velocidade: { kokoro: kokoro.rtf(), nuvem: microsoft.rtf() } }, msg: kokoro.estado === "carregando" ? kokoro.msg : "" });
   }
   if (caminho === "/vozes" && metodo === "GET") {
     await aguardarVozes();
     const naturais = VOZES_NATURAIS.map(v => ({ ...v, motor: "kokoro", tipo: "pronta", desc: "Natural (experimental) · baixa ~92 MB; no iPhone pode gerar mais devagar que a fala" }));
-    return json([...vozesDoSistema(), ...naturais]);
+    const daMicrosoft = microsoft.configurada ? VOZES_MICROSOFT.map(v => ({ ...v, motor: "nuvem", tipo: "pronta" })) : [];
+    return json([...daMicrosoft, ...vozesDoSistema(), ...naturais]);
   }
   if (caminho.startsWith("/vozes")) return erro(400, "Clonar voz só existe na versão do computador.");
   if (caminho === "/falar") return falar(await lerCorpo(opt), opt.signal);
@@ -212,6 +227,7 @@ window.fetch = (url, opt = {}) => {
 
 window.Local = {
   kokoro,
+  microsoft,
   diagnosticoVozes,
   importar,
   sincronizar,

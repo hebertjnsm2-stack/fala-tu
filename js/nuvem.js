@@ -1,6 +1,7 @@
 // Puxa a biblioteca de um repositório do GitHub (pode ser PRIVADO, com um token só de leitura) direto no Safari.
 // O token fica só neste aparelho (localStorage) e só é enviado ao api.github.com.
 import { trazerDocs } from "./importar.js";
+import { microsoft } from "./microsoft.js";
 
 const API = () => window.__NUVEM_API__ || "https://api.github.com/repos/";
 
@@ -26,6 +27,7 @@ export async function sincronizar({ repo, token }, aviso = () => {}) {
   };
   aviso("Conferindo a biblioteca na nuvem…");
   const cab = await (await buscar("biblioteca.json")).json();
+  if (cab.voz?.url && cab.voz?.chave) microsoft.config = cab.voz;   // ponte das vozes da Microsoft (vem do PC, repositório privado)
   const obterPdfDe = (d, prefixo) => async () => {
     const arquivos = d.partes || [d.pdf], blocos = [];
     for (const [k, caminho] of arquivos.entries()) {
@@ -35,5 +37,5 @@ export async function sincronizar({ repo, token }, aviso = () => {}) {
     return new Blob(blocos, { type: "application/pdf" });
   };
   const res = await trazerDocs(cab.docs, obterPdfDe, aviso);
-  return { ...res, total: cab.docs.length, gerado: cab.gerado };
+  return { ...res, total: cab.docs.length, gerado: cab.gerado, vozMicrosoft: !!cab.voz?.url };
 }
