@@ -250,6 +250,7 @@ const leitor = {
     const pos = d.info.pos;
     const ini = this.frases.findIndex(f => f.p === pos.pagina && f.i === pos.frase);
     this.idx = ini >= 0 ? ini : 0;
+    this._sessao = null; this.atualizarSessao();
     this.destacar(true);
     this.atualizarTempo();
     if (this.ehTexto && editar) this.txt.entrarNaEdicao();
@@ -589,6 +590,7 @@ const leitor = {
     if (!this.frases.length) { if (this.ehTexto) toast("Ainda não há texto para ler. Clique em “Editar texto” e digite ou cole algo."); this.pausar(); return; }
     this.tocando = true; this.ui();
     const i = this.idx, ger = this.geracao;
+    this.atualizarSessao();
     const w0 = this.inicio?.i === i ? this.inicio.w : 0;   // toque duplo numa palavra: a frase começa dela
     this.inicio = null;
     if (pref.voz.startsWith("sistema:")) { this.esperando = false; this.ui(); this.falarSistema(i, ger, w0); return; }
@@ -793,6 +795,23 @@ const leitor = {
     for (const i of [...this.buffers.keys()]) this.soltar(i);
     this.audios.forEach(x => { x._i = null; });
     if (eraTocando) this.tocar();
+  },
+
+  // tela bloqueada / Central de Controle: nome do documento, página, voz e o ícone do Fala tu. (como um podcast)
+  atualizarSessao() {
+    if (!("mediaSession" in navigator) || !this.doc || typeof MediaMetadata === "undefined") return;
+    const f = this.frases[this.idx], n = this.doc.paginas?.length || 0;
+    const onde = this.doc.tipo === "pdf" && f ? `Pág. ${f.p + 1} de ${n}` : `Frase ${this.idx + 1} de ${this.frases.length}`;
+    const voz = (vozAtual()?.nome || "").replace(/^Microsoft\s+/, "").replace(/\s+-\s+.*$/, "");
+    const chave = [this.doc.info.titulo, onde, voz].join("|");
+    if (chave === this._sessao) return;   // só troca quando muda (não pisca a cada frase)
+    this._sessao = chave;
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: this.doc.info.titulo, artist: voz ? `${onde} · ${voz}` : onde, album: "Fala tu.",
+        artwork: [{ src: "icone-512.png", sizes: "512x512", type: "image/png" }, { src: "icone-180.png", sizes: "180x180", type: "image/png" }],
+      });
+    } catch {}
   },
 
   ui() {
