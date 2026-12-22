@@ -1,7 +1,7 @@
 // Service worker do Fala tu.: deixa o app abrir sem internet depois da primeira visita.
 //  - arquivos pesados e que nÃ£o mudam (vendor/, modelos/): cache primeiro
 //  - o resto (pÃ¡ginas, scripts): rede primeiro, cache se estiver sem internet (assim as atualizaÃ§Ãµes chegam sozinhas)
-const VERSAO = "falatu-app-v9";
+const VERSAO = "falatu-app-v10";
 const PESADOS = /\/(vendor|modelos)\//;
 const BASICO = ["./", "index.html", "app.css", "app.js", "editor.js", "lateral.js", "manifest.webmanifest", "icone.png", "icone-180.png", "favicon.png",
   "js/boot.js", "js/local.js", "js/banco.js", "js/pdf.js", "js/segmentar.js", "js/kokoro.js", "js/kokoro-worker.js", "js/normalizar.js", "js/extenso.js", "js/g2p.js", "js/importar.js", "js/nuvem.js", "js/microsoft.js",
@@ -29,7 +29,8 @@ self.addEventListener("fetch", e => {
       return resp;
     }
     try {
-      const resp = await fetch(r);
+      // sem o cache de 10 min do GitHub Pages: confere com o servidor (resposta 304 é barata) e a atualização chega na hora
+      const resp = await fetch(r.mode === "navigate" ? new Request(r.url, { cache: "no-cache", credentials: "same-origin" }) : new Request(r, { cache: "no-cache" }));
       if (resp.ok) cache.put(r, resp.clone());
       return resp;
     } catch {
