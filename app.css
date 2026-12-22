@@ -445,3 +445,198 @@ html.foco .mostrar-barra:active, html.foco .mostrar-barra:hover { opacity: 1; }
 html.foco .leitura, html.foco #leitura { padding-top: calc(env(safe-area-inset-top, 0px) + 8px); }
 
 .diag .registro { white-space: pre-wrap; font: 11px/1.45 ui-monospace, Menlo, monospace; background: var(--painel); border: 1px solid var(--linha); border-radius: 8px; padding: 8px 10px; max-height: 260px; overflow: auto; color: var(--texto); }
+
+/* =====================================================================================================
+   Auditoria de layout (22/12/2026): jeito de app de iPhone
+   - player embaixo (perto do polegar), topo enxuto, "Aa" com os ajustes de leitura, biblioteca estilo iOS
+   - respeita a ilha/relógio e a barrinha de baixo do iPhone (viewport-fit=cover + safe-area)
+   - toque sem "hover grudado", campos sem o zoom automático do Safari, feedback ao tocar
+   ===================================================================================================== */
+:root {
+  --seguro-topo: env(safe-area-inset-top, 0px); --seguro-baixo: env(safe-area-inset-bottom, 0px);
+  --seguro-esq: env(safe-area-inset-left, 0px); --seguro-dir: env(safe-area-inset-right, 0px);
+  --player-h: 116px;
+}
+body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; }
+button { -webkit-user-select: none; user-select: none; touch-action: manipulation; }
+.leitura, .painel, #telaBiblioteca { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+
+/* computador: tudo como antes (o player e os botões novos só existem no celular) */
+.player { display: contents; }
+.controles { order: 1; } .ferramentas { order: 2; } .progresso { order: 3; }
+.barra { grid-template-columns: auto minmax(150px, 1fr) auto auto; }   /* o título não some quando as ferramentas crescem */
+.barra-dir, .topo-acoes, .nome-voz, .seta-voz, .rot, .mais-doc { display: none; }
+
+/* feedback de toque (estilo iOS: escurece e encolhe um pouco) */
+.icone, .play, .vel, .avatar, .bt, .bt-sec, .acoes-biblioteca button, .menu-mais button, .seg button, .mais-doc { transition: transform .12s ease, opacity .12s ease, background-color .15s ease; }
+.icone:active, .play:active, .vel:active, .avatar:active, .bt:active, .bt-sec:active, .acoes-biblioteca button:active, .menu-mais button:active, .mais-doc:active { transform: scale(.94); opacity: .75; }
+.doc:active { transform: scale(.985); }
+
+/* toque: nada de "hover" que fica grudado depois do dedo sair */
+@media (hover: none) {
+  .caixa:hover:not(.frase):not(.palavra) { background: none; }
+  .doc:hover { border-color: var(--linha); transform: none; }
+  .icone:hover:not(.ligado), nav button:hover { background: none; }
+  .voz:hover:not(.sel) { background: none; }
+  .pop button:hover:not(.sel) { background: none; color: inherit; }
+  .soltar { display: none; }               /* "soltar um PDF aqui" não existe no iPhone */
+  .mais-doc { display: grid; }             /* opções do documento sem precisar de mouse */
+  .doc .opcoes, .doc:hover .opcoes { display: none; }
+  .doc.opcoes-abertas .opcoes { display: flex; }
+}
+.doc.opcoes-abertas .opcoes { display: flex; }
+.mais-doc {
+  position: absolute; top: 8px; right: 8px; width: 40px; height: 32px; place-items: center; border: 0; border-radius: 16px;
+  background: none; color: var(--suave); font-size: 13px; letter-spacing: 1px; padding: 0;
+}
+.doc .opcoes { top: 44px; right: 10px; z-index: 2; background: var(--painel); border: 1px solid var(--linha); border-radius: 12px; padding: 4px; box-shadow: 0 10px 30px rgba(0,0,0,.45); }
+.doc .opcoes button { padding: 9px 14px; font-size: 15px; border-radius: 9px; }
+.doc .opcoes button[data-op="del"] { color: #ff6b6b; }
+
+/* ===================================== celular ===================================== */
+@media (max-width: 760px) {
+  body { font-size: 16px; }
+  input, textarea, select { font-size: 16px !important; }   /* < 16px o Safari dá zoom ao tocar no campo */
+
+  /* a barra antiga (logo + ícones sem nome) some: as ações estão na Biblioteca (os campos de arquivo continuam lá) */
+  #lateral { position: fixed !important; width: 1px !important; height: 1px !important; overflow: hidden; clip-path: inset(50%); padding: 0 !important; border: 0 !important; }
+
+  /* ---------- Biblioteca ---------- */
+  #telaBiblioteca { padding: calc(var(--seguro-topo) + 10px) calc(16px + var(--seguro-dir)) calc(28px + var(--seguro-baixo)) calc(16px + var(--seguro-esq)); }
+  .topo-biblioteca { flex-wrap: wrap; gap: 10px 8px; margin-bottom: 16px; }
+  .topo-biblioteca h1 { font-size: 34px; font-weight: 700; letter-spacing: -.6px; line-height: 1.15; }
+  .topo-acoes { display: flex; gap: 8px; align-items: center; }
+  .topo-acoes .icone { width: 40px; height: 40px; border-radius: 50%; background: var(--painel2); color: var(--acento2); padding: 0; }
+  .topo-acoes .icone svg { width: 22px; height: 22px; stroke-width: 2.1; }
+  .topo-acoes .icone.ligado { background: var(--acento); color: #fff; }
+  #buscaBiblioteca {
+    width: 100%; height: 40px; border-radius: 12px; border-color: transparent; background-color: var(--painel2); padding-left: 38px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23999' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='6.5'/%3E%3Cpath d='M20 20l-4-4'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: 12px center; background-size: 17px;
+  }
+  .acoes-biblioteca { display: none; }
+  #telaBiblioteca:has(.vazio) .acoes-biblioteca { display: flex; }   /* biblioteca vazia: os botões grandes voltam */
+  .acoes-biblioteca button { flex: 1 1 140px; justify-content: center; min-height: 48px; }
+  .docs { gap: 10px; }
+  .doc { padding: 14px 54px 14px 16px; border-radius: 14px; gap: 6px; }
+  .doc .nome { font-size: 17px; line-height: 1.3; }
+  .doc .meta { font-size: 13.5px; }
+  .doc .tipo { font-size: 11px; }
+
+  .mais-wrap { position: relative; }
+  .menu-mais {
+    position: absolute; right: 0; top: 48px; z-index: 50; min-width: 250px; padding: 4px 0; border-radius: 14px; overflow: hidden;
+    background: var(--painel); background: color-mix(in srgb, var(--painel2) 88%, transparent);
+    -webkit-backdrop-filter: saturate(1.8) blur(24px); backdrop-filter: saturate(1.8) blur(24px);
+    border: .5px solid var(--linha); box-shadow: 0 18px 50px rgba(0,0,0,.55); animation: surgir .16s ease;
+  }
+  .menu-mais button { display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 14px; padding: 13px 16px; background: none; border: 0; font-size: 17px; text-align: left; color: var(--texto); }
+  .menu-mais button + button { border-top: .5px solid var(--linha); }
+  .menu-mais svg { width: 21px; height: 21px; stroke-width: 2; color: var(--suave); }
+
+  /* ---------- Leitor: topo enxuto ---------- */
+  .barra {
+    grid-template-columns: auto 1fr auto; gap: 2px; align-items: center;
+    padding: calc(var(--seguro-topo) + 4px) calc(8px + var(--seguro-dir)) 6px calc(4px + var(--seguro-esq));
+    background: var(--lateral); border-bottom: .5px solid var(--linha);
+  }
+  .barra-esq .icone, .barra-dir .icone { width: 44px; height: 44px; padding: 0; border-radius: 50%; }
+  #btVoltarBib svg { width: 26px; height: 26px; stroke-width: 2.4; color: var(--acento2); }
+  .titulo-doc { grid-column: 2; text-align: center; font-size: 15px; font-weight: 600; color: var(--texto); padding: 0 4px; }
+  .barra-dir { display: flex; gap: 2px; grid-column: 3; }
+  .barra-dir svg { width: 22px; height: 22px; }
+  .aa { font-weight: 700; font-size: 18px; letter-spacing: -.5px; }
+  #btAa.ligado { background: var(--painel2); color: var(--texto); }
+
+  /* "Aa": folha com os ajustes de leitura */
+  .ferramentas { display: none; }
+  .ferramentas.aberta {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 6px; position: fixed; z-index: 45;
+    top: calc(var(--seguro-topo) + 56px); left: calc(10px + var(--seguro-esq)); right: calc(10px + var(--seguro-dir));
+    padding: 10px; border-radius: 18px; border: .5px solid var(--linha);
+    background: var(--painel); background: color-mix(in srgb, var(--painel) 90%, transparent);
+    -webkit-backdrop-filter: saturate(1.8) blur(24px); backdrop-filter: saturate(1.8) blur(24px);
+    box-shadow: 0 22px 60px rgba(0,0,0,.6); animation: surgir .16s ease;
+  }
+  .ferramentas.aberta > * { grid-column: 1 / -1; }
+  .ferramentas.aberta #btZoomMenos, .ferramentas.aberta #btZoomMais { grid-column: auto; justify-content: center; }
+  .ferramentas.aberta #btFoco { display: none; }
+  .ferramentas.aberta .icone { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 0 14px; border-radius: 12px; background: var(--painel2); font-size: 16px; color: var(--texto); }
+  .ferramentas.aberta .icone.ligado { background: var(--painel2); color: var(--texto); box-shadow: inset 0 0 0 1.5px var(--acento); }
+  .ferramentas.aberta .rot { display: inline; }
+  .ferramentas.aberta .rot b { color: var(--suave); font-weight: 500; margin-left: 4px; }
+  .ferramentas.aberta #btZoomMenos svg, .ferramentas.aberta #btZoomMais svg { display: none; }
+  .ferramentas.aberta #btZoomMenos .rot small { font-size: 13px; }
+  .ferramentas.aberta #btZoomMais .rot { font-size: 21px; font-weight: 600; }
+  .ferramentas.aberta .seg { display: flex; margin: 0 0 2px; padding: 3px; border-radius: 12px; background: var(--painel2); border: 0; }
+  .ferramentas.aberta .seg[hidden] { display: none; }
+  .ferramentas.aberta .seg button { flex: 1; min-height: 40px; font-size: 15px; border-radius: 9px; }
+  .ferramentas.aberta .seg button[aria-pressed="true"] { background: var(--painel); color: var(--texto); box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+  .ferramentas.aberta .busca { display: flex; }
+  .ferramentas.aberta .busca input { width: 100%; height: 44px; border-radius: 12px; background-color: var(--painel2); border-color: transparent; }
+  #buscaInfo { min-width: 0; white-space: nowrap; }
+
+  /* ---------- Leitor: player embaixo, translúcido, perto do polegar ---------- */
+  .player {
+    display: flex; flex-direction: column; gap: 2px; position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
+    padding: 6px calc(12px + var(--seguro-dir)) calc(8px + var(--seguro-baixo)) calc(12px + var(--seguro-esq));
+    background: var(--lateral); background: color-mix(in srgb, var(--lateral) 82%, transparent);
+    -webkit-backdrop-filter: saturate(1.8) blur(22px); backdrop-filter: saturate(1.8) blur(22px);
+    border-top: .5px solid var(--linha);
+  }
+  .player .progresso { order: -1; padding: 2px 0 0; gap: 10px; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .player .progresso input { height: 22px; }
+  .player .controles { display: flex; justify-content: space-between; align-items: center; gap: 0; }
+  .player .play { width: 62px; height: 62px; box-shadow: 0 6px 18px rgba(0,0,0,.35); }
+  .player .play svg { width: 28px; height: 28px; }
+  #btAnterior, #btProxima { width: 46px; height: 46px; padding: 0; border-radius: 50%; }
+  #btAnterior svg, #btProxima svg { width: 26px; height: 26px; stroke-width: 2.2; fill: currentColor; }
+  #btAnterior svg path:first-child, #btProxima svg path:first-child { fill: none; }
+  #btVoz.avatar {
+    width: 102px; height: 38px; border-radius: 19px; border: 0; background: var(--painel2); padding: 0 6px 0 10px;
+    display: flex; align-items: center; justify-content: center; gap: 1px; font-size: 14px; font-weight: 600; letter-spacing: -.2px;
+  }
+  #btVoz #avatarVoz { display: none; }
+  #btVoz .nome-voz { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #btVoz .seta-voz { display: block; width: 13px; height: 13px; flex: none; color: var(--suave); stroke-width: 2.6; }
+  .menu-vel { width: 102px; display: flex; justify-content: flex-end; }
+  .vel { min-width: 64px; height: 38px; border-radius: 19px; border: 0; background: var(--painel2); font-size: 15px; font-variant-numeric: tabular-nums; }
+  .pop { top: auto; bottom: 48px; left: auto; right: 0; transform: none; border-radius: 14px; padding: 4px; min-width: 110px; animation: surgir .14s ease; }
+  .pop button { padding: 10px 18px; font-size: 16px; text-align: center; }
+
+  /* espaço para o player não cobrir o texto; legenda, avisos e botões flutuantes acima dele */
+  .leitura { padding: 12px 8px calc(var(--player-h) + var(--seguro-baixo) + 30px); }
+  .editor-texto .cm-content { padding-bottom: calc(var(--player-h) + var(--seguro-baixo) + 40px); }
+  #leitura.layout-texto { padding-bottom: 45vh; }
+  .legenda { bottom: calc(var(--player-h) + var(--seguro-baixo)); }
+  .voltar-leitura { top: auto; bottom: calc(var(--player-h) + var(--seguro-baixo) + 14px); border-radius: 22px; padding: 10px 20px; font-weight: 600; }
+  .conta-pagina { top: calc(var(--seguro-topo) + 62px); right: calc(12px + var(--seguro-dir)); }
+  body:has(#telaLeitor:not([hidden])) .toast { bottom: calc(var(--player-h) + var(--seguro-baixo) + 14px); }
+  html.foco body .toast { bottom: calc(var(--seguro-baixo) + 24px); }
+  .toast { bottom: calc(var(--seguro-baixo) + 20px); border-radius: 14px; max-width: calc(100vw - 32px); font-size: 15px; text-align: center; }
+  .barra-texto { padding: 8px calc(12px + var(--seguro-dir)) 8px calc(12px + var(--seguro-esq)); }
+
+  /* ---------- painel de vozes e diálogos como "folhas" que sobem de baixo ---------- */
+  .painel {
+    top: auto; left: 0; right: 0; bottom: 0; width: 100%; max-height: 88vh; border-left: 0; border-top: .5px solid var(--linha);
+    border-radius: 20px 20px 0 0; padding: 8px calc(16px + var(--seguro-dir)) calc(20px + var(--seguro-baixo)) calc(16px + var(--seguro-esq));
+    box-shadow: 0 -20px 60px rgba(0,0,0,.5); animation: subir .22s ease;
+  }
+  .painel::before { content: ""; display: block; width: 38px; height: 5px; border-radius: 3px; background: var(--linha); margin: 0 auto 10px; }
+  .painel-topo { position: sticky; top: -8px; z-index: 1; background: var(--lateral); padding: 6px 0 8px; }
+  .painel h2 { font-size: 20px; }
+  .painel .fechar { width: 32px; height: 32px; border-radius: 50%; background: var(--painel2); color: var(--suave); font-size: 13px; padding: 0; }
+  .voz { padding: 10px 8px; min-height: 56px; }
+  .voz .ouvir { width: 36px; height: 36px; }
+  dialog {
+    margin: auto 0 0; width: 100%; max-width: 100%; max-height: 92vh; border-radius: 20px 20px 0 0; border-bottom: 0;
+    padding: 20px calc(18px + var(--seguro-dir)) calc(18px + var(--seguro-baixo)) calc(18px + var(--seguro-esq)); animation: subir .22s ease;
+  }
+  dialog textarea { height: 38vh; }
+  .acoes { flex-wrap: wrap; }
+  .acoes .bt, .acoes .bt-sec { flex: 1 1 auto; min-height: 46px; }
+  .bt, .bt-sec { border-radius: 12px; }
+}
+@keyframes surgir { from { opacity: 0; transform: translateY(-6px) scale(.98); } }
+@keyframes subir { from { transform: translateY(40px); opacity: .4; } }
+@media (prefers-reduced-motion: reduce) { .menu-mais, .ferramentas.aberta, .pop, .painel, dialog { animation: none !important; } }

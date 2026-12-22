@@ -101,6 +101,7 @@ async function mostrarBiblioteca() {
   el.innerHTML = lista.map(d => {
     const feitas = d._feitas ?? 0;
     return `<div class="doc" data-id="${d.id}">
+      <button class="mais-doc" data-op="menu" aria-label="Opções do documento">•••</button>
       <div class="tipo">${d.tipo === "pdf" ? "PDF" : "TEXTO"}</div>
       <div class="nome">${esc(d.titulo)}</div>
       <div class="meta">${d.tipo === "pdf" ? d.paginas + " pág. · " : ""}</div>
@@ -110,15 +111,20 @@ async function mostrarBiblioteca() {
   // tempo estimado por documento (usa contagem de frases como aproximação)
   $$(".doc", el).forEach((card, i) => {
     const d = lista[i];
-    card.querySelector(".meta").textContent =
-      `${d.tipo === "pdf" ? d.paginas + " pág. · " : ""}${d.pos.pagina || d.pos.frase ? "parou na pág. " + (d.pos.pagina + 1) : "não iniciado"}`;
     const prog = d.paginas > 1 ? d.pos.pagina / (d.paginas - 1) : (d.pos.frase ? 0.5 : 0);
+    card.querySelector(".meta").textContent =
+      `${d.tipo === "pdf" ? d.paginas + " pág. · " : ""}${d.pos.pagina || d.pos.frase ? "parou na pág. " + (d.pos.pagina + 1) + (prog >= 0.01 ? " · " + Math.round(prog * 100) + "%" : "") : "não iniciado"}`;
     card.insertAdjacentHTML("beforeend", `<div class="barrinha"><div style="width:${Math.round(prog * 100)}%"></div></div>`);
   });
 }
 $("#listaDocs").addEventListener("click", async e => {
   const card = e.target.closest(".doc"); if (!card) return;
-  const id = card.dataset.id, op = e.target.dataset.op;
+  const id = card.dataset.id, op = e.target.closest("[data-op]")?.dataset.op;
+  if (op === "menu") {   // toque: as opções não dependem de passar o mouse por cima
+    const abrir = !card.classList.contains("opcoes-abertas");
+    $$(".doc.opcoes-abertas").forEach(c => c.classList.remove("opcoes-abertas"));
+    card.classList.toggle("opcoes-abertas", abrir); return;
+  }
   if (op === "del") {
     if (!confirm("Apagar este documento da biblioteca?")) return;
     await api(`/api/documentos/${id}`, { method: "DELETE" }); mostrarBiblioteca(); return;
@@ -1191,6 +1197,7 @@ function aplicarNoite() {
   const bt = $("#btNoite");
   bt.classList.toggle("ligado", noite);
   bt.title = { auto: "Modo noite: automático (liga com a inversão de cores do iPhone)", sim: "Modo noite: ligado", nao: "Modo noite: desligado" }[modo];
+  $("#rotNoite").innerHTML = `Modo noite <b>${{ auto: "Automático", sim: "Ligado", nao: "Desligado" }[modo]}</b>`;
 }
 INVERTIDO.addEventListener?.("change", aplicarNoite);
 // modo foco: esconde as barras de cima (voz, velocidade, menu...) e deixa só o texto; um botãozinho no canto traz de volta
@@ -1204,6 +1211,21 @@ $("#btFoco").addEventListener("click", () => {
   if (!pref.dicaFoco) { pref.dicaFoco = 1; salvarPref(); toast("Para mostrar os controles de novo, toque na setinha do canto de cima.", false, 5000); }
 });
 $("#btMostrarBarra").addEventListener("click", () => modoFoco(false));
+$("#btFocoTopo").addEventListener("click", () => $("#btFoco").click());
+
+// celular: "Aa" abre os ajustes de leitura (PDF|Texto, letra, noite, legenda, busca) numa folha; "+" abre o menu de adicionar
+function alternarFolha(bt, el, abrir = el.hidden ?? !el.classList.contains("aberta")) {
+  if (el.classList.contains("ferramentas")) el.classList.toggle("aberta", abrir); else el.hidden = !abrir;
+  bt.setAttribute("aria-expanded", String(abrir)); bt.classList.toggle("ligado", abrir);
+}
+$("#btAa").addEventListener("click", e => { e.stopPropagation(); const f = $(".ferramentas"); alternarFolha($("#btAa"), f, !f.classList.contains("aberta")); });
+$("#btMais").addEventListener("click", e => { e.stopPropagation(); alternarFolha($("#btMais"), $("#menuMais"), $("#menuMais").hidden); });
+document.addEventListener("click", e => {
+  if (!e.target.closest(".ferramentas, #btAa") && $(".ferramentas").classList.contains("aberta")) alternarFolha($("#btAa"), $(".ferramentas"), false);
+  if (!e.target.closest("#btMais") && !$("#menuMais").hidden) alternarFolha($("#btMais"), $("#menuMais"), false);
+  if (!e.target.closest(".doc")) $$(".doc.opcoes-abertas").forEach(c => c.classList.remove("opcoes-abertas"));
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape") { alternarFolha($("#btAa"), $(".ferramentas"), false); alternarFolha($("#btMais"), $("#menuMais"), false); } });
 document.addEventListener("keydown", e => { if (e.key === "Escape" && document.documentElement.classList.contains("foco")) modoFoco(false); });
 
 $("#btNoite").addEventListener("click", () => {
@@ -1317,6 +1339,7 @@ async function carregarVozes() {
   }
   const v = vozAtual();
   $("#avatarVoz").textContent = v ? v.nome[0] : "?";
+  $("#nomeVoz").textContent = v ? v.nome.replace(/^Microsoft\s+/, "").replace(/\s+-\s+.*$/, "") : "Voz";
   $("#btVoz").title = v ? `Voz: ${v.nome}` : "Voz";
   mostrarDiagVozes();
   const grupos = [["nuvem", "Vozes da Microsoft (mais naturais, precisam de internet)"], ["sistema", "Vozes do iPhone (instantâneas)"], ["kokoro", "Vozes naturais (mais bonitas, mais pesadas)"], ["clonada", "Suas vozes clonadas"], ["xtts", "Outras vozes"]];
