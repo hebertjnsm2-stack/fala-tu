@@ -226,7 +226,7 @@ const leitor = {
   doc: null, frases: [], idx: 0, tocando: false, esperando: false,
   audios: [new Audio(), new Audio()], ativo: 0, buffers: new Map(), geracao: 0,
   plano: SEM_PLANO, precisaAlmofada: false, abortos: new Map(),
-  elFrases: [], zoom: pref.zoom, rolagemManual: false,
+  elFrases: [], zoom: pref.zoom, zoomTexto: pref.zoomTexto || 1, rolagemManual: false,
   get audio() { return this.audios[this.ativo]; },
 
   get ehTexto() { return this.doc?.tipo === "texto"; },
@@ -265,7 +265,12 @@ const leitor = {
     el.hidden = texto; $("#editorTexto").hidden = !texto; $("#barraTexto").hidden = !texto;
     $("#telaLeitor").classList.toggle("texto", texto);
     $("#contaPagina").hidden = this.doc.tipo !== "pdf";
+    $("#segLayout").hidden = this.doc.tipo !== "pdf";
+    $$("#segLayout button").forEach(b => b.setAttribute("aria-pressed", String((b.dataset.l === "texto") === this.layoutTexto)));
+    el.classList.toggle("layout-texto", this.layoutTexto);
+    if (this.obs) { this.obs.disconnect(); this.obs = null; }
     if (texto) { this.txt.abrirDocumento(this.doc); return; }
+    if (this.layoutTexto) { this.renderizarComoTexto(el); return; }
     {
       // Cada palavra vira uma caixa clicável: num PDF grande são centenas de milhares.
       // Por isso a página só é montada (imagem + caixas) quando chega perto da tela.
@@ -282,7 +287,6 @@ const leitor = {
       this.primeiraDaPagina = [];
       let g = 0;
       this.doc.paginas.forEach((p, pi) => { this.primeiraDaPagina[pi] = g; g += p.frases.length; });
-      if (this.obs) this.obs.disconnect();
       this.obs = new IntersectionObserver(ents => ents.forEach(en => {
         if (en.isIntersecting) this.montarPagina(+en.target.dataset.p);
       }), { root: el, rootMargin: "1200px" });
@@ -290,9 +294,40 @@ const leitor = {
     }
   },
 
+  // PDF só com o texto (sem o layout da página): letra grande, frases corridas, cada palavra num <span> (mesma
+  // "caixa" do layout do PDF: destaque, toque duplo e busca funcionam igual)
+  get layoutTexto() { return this.doc?.tipo === "pdf" && !!pref.layoutTexto; },
+  renderizarComoTexto(el) {
+    el.style.setProperty("--zoomTexto", this.zoomTexto);
+    const NOVO = /^(Art\.|§|Par[áa]grafo|[IVXLC]+\s*[-–—.]|[a-zA-Z]\)|\d+[.)-]\s|[•●▪◦■\-–]\s|CAP[IÍ]TULO|Cap[ií]tulo|SE[ÇC][ÃA]O|Se[çc][ãa]o|T[IÍ]TULO|LIVRO)/;
+    let html = "";
+    this.doc.paginas.forEach((p, pi) => {
+      let corpo = "", aberto = false;
+      p.frases.forEach((f, fi) => {
+        if (!aberto || NOVO.test(f.t)) { corpo += (aberto ? "</p>" : "") + "<p>"; aberto = true; }
+        corpo += f.t.split(" ").map(w => `<span class="caixa" data-p="${pi}" data-f="${fi}">${esc(w)}</span>`).join(" ") + " ";
+      });
+      html += `<div class="pag" data-p="${pi}"><span class="num">Página ${pi + 1}</span>${corpo}${aberto ? "</p>" : ""}</div>`;
+    });
+    el.innerHTML = html;
+    this.paginasEl = [...el.querySelectorAll(".pag")];
+    this.primeiraDaPagina = [];
+    let g = 0;
+    this.doc.paginas.forEach((p, pi) => {
+      this.primeiraDaPagina[pi] = g; g += p.frases.length;
+      p.frases.forEach(() => this.elFrases.push({ caixas: null, pag: this.paginasEl[pi] }));
+    });
+  },
+
   montarPagina(pi) {
     const pag = this.paginasEl?.[pi]; if (!pag || pag._montada) return;
     pag._montada = true;
+    if (this.layoutTexto) {   // as palavras já estão na página: só guarda quem é de qual frase
+      const porFrase = [];
+      for (const s of pag.querySelectorAll(".caixa")) (porFrase[+s.dataset.f] ||= []).push(s);
+      this.doc.paginas[pi].frases.forEach((f, fi) => { this.elFrases[this.primeiraDaPagina[pi] + fi].caixas = porFrase[fi] || []; });
+      return;
+    }
     const p = this.doc.paginas[pi];
     const img = new Image(); img.decoding = "async"; img.alt = "";
     Local.imagemPagina(this.doc.info.id, pi).then(u => { img.src = u; }, () => pag.classList.add("sem-imagem"));
@@ -339,6 +374,12 @@ const leitor = {
     if (this.ehTexto) { this.txt.palavra(w); this.legenda(w); return; }
     const ef = this.elFrases[this.idx]; if (!ef) return;
     if (ef.caixas) ef.caixas.forEach((c, i) => c.classList.toggle("palavra", i === w));
+    // modo texto: frase longa passa da tela -> a rolagem acompanha a palavra (se a pessoa não rolou para outro lugar)
+    const c = ef.caixas?.[w];
+    if (c && this.layoutTexto && !this.rolagemManual) {
+      const r = c.getBoundingClientRect(), rc = $("#leitura").getBoundingClientRect();
+      if (r.bottom > rc.bottom - (pref.cc ? 200 : 80) || r.top < rc.top + 20) this.rolarAteAtual(r);
+    }
     this.legenda(w);
   },
 
@@ -367,9 +408,9 @@ const leitor = {
   },
   get rolagem() { return this.ehTexto ? this.txt.ed.scroller : $("#leitura"); },
 
-  rolarAteAtual() {
+  rolarAteAtual(ret) {
     const cont = this.rolagem;
-    const r = this.retanguloAtual();
+    const r = ret || this.retanguloAtual();
     if (!r) { if (this.ehTexto) this.txt.aproximarDaFrase(); return; }
     const rc = cont.getBoundingClientRect();
     const margem = pref.cc ? 200 : 60;
@@ -1099,6 +1140,12 @@ document.addEventListener("click", e => { if (!e.target.closest(".menu-vel")) $(
 // legenda e zoom
 $("#btCC").addEventListener("click", () => { pref.cc = !pref.cc; salvarPref(); $("#btCC").classList.toggle("ligado", pref.cc); leitor.legenda(-1); });
 function zoom(d) {
+  if (leitor.layoutTexto) {   // PDF em modo texto: muda só o tamanho da letra
+    leitor.zoomTexto = pref.zoomTexto = Math.min(2.2, Math.max(0.6, +(leitor.zoomTexto + d).toFixed(2))); salvarPref();
+    $("#leitura").style.setProperty("--zoomTexto", leitor.zoomTexto);
+    leitor.rolarAteAtual();
+    return;
+  }
   leitor.zoom = pref.zoom = Math.min(2.5, Math.max(0.5, +(leitor.zoom + d).toFixed(2))); salvarPref();
   if (!leitor.doc) return;
   if (leitor.doc.tipo === "pdf") {
@@ -1112,7 +1159,35 @@ function zoom(d) {
 }
 $("#btZoomMais").addEventListener("click", () => zoom(0.15));
 $("#btZoomMenos").addEventListener("click", () => zoom(-0.15));
-window.addEventListener("resize", () => { if (leitor.doc?.tipo === "pdf") zoom(0); });
+window.addEventListener("resize", () => { if (leitor.doc?.tipo === "pdf" && !leitor.layoutTexto) zoom(0); });
+
+// PDF | Texto: troca o layout sem parar a leitura
+$("#segLayout").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b || !leitor.doc || leitor.doc.tipo !== "pdf") return;
+  const texto = b.dataset.l === "texto"; if (texto === !!pref.layoutTexto) return;
+  pref.layoutTexto = texto; salvarPref();
+  leitor.renderizar(); leitor.destacar(true);
+});
+
+// modo noite: só preto, cinza e texto branco. Automático = liga quando a inversão de cores do iPhone está ligada
+// (aí o app usa cores "pré-invertidas", que a inversão transforma no mesmo preto/cinza/branco).
+const INVERTIDO = matchMedia("(inverted-colors: inverted)");
+function aplicarNoite() {
+  const modo = pref.noite || "auto", inv = INVERTIDO.matches;
+  const noite = modo === "sim" || (modo === "auto" && inv);
+  document.documentElement.classList.toggle("noite", noite && !inv);
+  document.documentElement.classList.toggle("noite-inv", noite && inv);
+  $("meta[name=theme-color]")?.setAttribute("content", noite ? (inv ? "#ffffff" : "#000000") : "#16171b");
+  const bt = $("#btNoite");
+  bt.classList.toggle("ligado", noite);
+  bt.title = { auto: "Modo noite: automático (liga com a inversão de cores do iPhone)", sim: "Modo noite: ligado", nao: "Modo noite: desligado" }[modo];
+}
+INVERTIDO.addEventListener?.("change", aplicarNoite);
+$("#btNoite").addEventListener("click", () => {
+  pref.noite = { auto: "sim", sim: "nao", nao: "auto" }[pref.noite || "auto"]; salvarPref(); aplicarNoite();
+  toast({ auto: "Modo noite automático: liga sozinho quando a inversão de cores do iPhone estiver ligada.", sim: "Modo noite ligado: só preto, cinza e texto branco.", nao: "Modo noite desligado." }[pref.noite], false, 4000);
+});
+aplicarNoite();
 
 // menu lateral: recolher / mostrar (botão, ou Ctrl+B). O PDF ganha a largura que o menu liberou.
 function reajustarPaginasPdf() {
