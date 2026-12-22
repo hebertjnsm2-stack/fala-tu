@@ -142,6 +142,7 @@ input:focus, textarea:focus { border-color: var(--acento); }
 .pag img { width: 100%; height: 100%; display: block; }
 .pag .num { position: absolute; bottom: 6px; right: 10px; font-size: 11px; color: #999; }
 .caixa { position: absolute; border-radius: 2px; cursor: pointer; }
+#leitura, #editorTexto { touch-action: manipulation; }   /* toque duplo = ler daqui (sem o zoom do Safari) */
 .caixa:hover { background: rgba(255, 138, 61, .10); }
 .caixa.frase { background: var(--frase); }
 .caixa.palavra { background: var(--palavra); }

@@ -43,6 +43,30 @@ function fmtTempo(s) {
   return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
 }
 function esc(s) { return s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+// Toque duplo (dedo) ou clique duplo (mouse) num ponto de `el`: chama fn(x, y); se fn devolver true, o gesto é
+// consumido (sem zoom/seleção do Safari). Um toque só e arrastar para rolar não disparam nada.
+function duploToque(el, fn) {
+  let ultimo = null, ini = null, mexeu = false, porToque = 0;
+  el.addEventListener("touchstart", e => {
+    if (e.touches.length !== 1) { ini = null; return; }
+    const t = e.touches[0]; ini = { x: t.clientX, y: t.clientY }; mexeu = false;
+  }, { passive: true });
+  el.addEventListener("touchmove", e => {
+    const t = e.touches[0]; if (ini && t && Math.hypot(t.clientX - ini.x, t.clientY - ini.y) > 10) mexeu = true;
+  }, { passive: true });
+  el.addEventListener("touchend", e => {
+    if (!ini || mexeu || e.touches.length) { ultimo = null; return; }
+    const t = e.changedTouches[0], agora = Date.now();
+    if (ultimo && agora - ultimo.t < 380 && Math.hypot(t.clientX - ultimo.x, t.clientY - ultimo.y) < 40) {
+      ultimo = null;
+      if (fn(t.clientX, t.clientY)) { e.preventDefault(); porToque = agora; getSelection()?.removeAllRanges(); }
+    } else ultimo = { t: agora, x: t.clientX, y: t.clientY };
+  }, { passive: false });
+  el.addEventListener("dblclick", e => {
+    if (Date.now() - porToque < 800) return;   // o mesmo toque duplo já foi tratado
+    if (fn(e.clientX, e.clientY)) { e.preventDefault(); getSelection()?.removeAllRanges(); }
+  });
+}
 function vozAtual() { return vozes.find(v => v.id === pref.voz) || vozes[0]; }
 function motorDaVoz(id) { return id.startsWith("kokoro:") ? "kokoro" : id.startsWith("nuvem:") ? "nuvem" : "xtts"; }
 
@@ -224,6 +248,10 @@ const leitor = {
     this.atualizarTempo();
     if (this.ehTexto && editar) this.txt.entrarNaEdicao();
     else if (tocarJa && this.frases.length) this.tocar();
+    if (!pref.dicaDuplo && this.frases.length && !editar) {   // novidade: avisa uma vez
+      pref.dicaDuplo = 1; salvarPref();
+      setTimeout(() => toast("Dica: toque duas vezes numa palavra para ler a partir dela.", false, 6000), 1200);
+    }
   },
 
   achatar() {  // páginas -> lista única de frases (g = posição na leitura inteira)
@@ -514,8 +542,10 @@ const leitor = {
     if (!this.frases.length) { if (this.ehTexto) toast("Ainda não há texto para ler. Clique em “Editar texto” e digite ou cole algo."); this.pausar(); return; }
     this.tocando = true; this.ui();
     const i = this.idx, ger = this.geracao;
-    if (pref.voz.startsWith("sistema:")) { this.esperando = false; this.ui(); this.falarSistema(i, ger); return; }
-    if (pref.voz.startsWith("nuvem:") && Local.microsoft.semRede() && !this.buffers.has(i)) { this.lerSemRede(i, ger); return; }
+    const w0 = this.inicio?.i === i ? this.inicio.w : 0;   // toque duplo numa palavra: a frase começa dela
+    this.inicio = null;
+    if (pref.voz.startsWith("sistema:")) { this.esperando = false; this.ui(); this.falarSistema(i, ger, w0); return; }
+    if (pref.voz.startsWith("nuvem:") && Local.microsoft.semRede() && !this.buffers.has(i)) { this.lerSemRede(i, ger, w0); return; }
     const faltava = !this.buffers.has(i);
     this.esperando = faltava; this.ui();
     this.planejar();                                   // manda a janela ao servidor já, sem esperar
@@ -530,7 +560,7 @@ const leitor = {
       }
     } catch (e) {
       if (e.message === "cancelado") return;
-      if (pref.voz.startsWith("nuvem:") && Local.microsoft.semRede()) { if (ger === this.geracao && i === this.idx && this.tocando) this.lerSemRede(i, ger); return; }
+      if (pref.voz.startsWith("nuvem:") && Local.microsoft.semRede()) { if (ger === this.geracao && i === this.idx && this.tocando) this.lerSemRede(i, ger, w0); return; }
       toast(e.message, true, 8000); this.pausar();
       return;
     } finally { clearInterval(aviso); }
@@ -543,24 +573,40 @@ const leitor = {
     this.audios.forEach(x => { if (x !== a) x.pause(); });
     a.defaultPlaybackRate = a.playbackRate = pref.vel; a.preservesPitch = true;
     this.pesosAtuais = aud.pesos; this.temposAtuais = aud.tempos; this.fimAtual = aud.fim; this._encerrou = false;
+    if (w0 > 0) {   // pula para a palavra tocada: tempo real (Microsoft) ou proporção do tamanho falado
+      const ir = () => {
+        const n = this.frases[i].t.split(" ").length;
+        let t = 0;
+        if (aud.tempos?.length === n) t = Math.max(aud.tempos[w0] - 0.02, 0.01);
+        else if (a.duration) {
+          const pesos = aud.pesos?.length === n ? aud.pesos : this.frases[i].t.split(" ").map(p => p.length + 1);
+          t = pesos.slice(0, w0).reduce((s, x) => s + x, 0) / pesos.reduce((s, x) => s + x, 0) * Math.max(a.duration - PAUSA_FINAL, 0.1);
+        }
+        if (t > 0) { try { a.currentTime = t; } catch {} this.palavra(w0); }
+      };
+      a.readyState >= 1 ? ir() : a.addEventListener("loadedmetadata", ir, { once: true });
+    }
     try { await a.play(); } catch { this.pausar(); return; }
     this.limparAntigos(); this.antecipar();
     this.salvarPosicao();
   },
 
   // vozes da Microsoft sem internet: lê esta frase com a voz do iPhone (a próxima tenta a Microsoft de novo depois de ~45 s)
-  lerSemRede(i, ger) {
+  lerSemRede(i, ger, w0 = 0) {
     if (!this._avisouSemRede || Date.now() - this._avisouSemRede > 120000) {
       toast("Sem internet: lendo com a voz do iPhone até a conexão voltar.", false, 5000); this._avisouSemRede = Date.now();
     }
-    this.esperando = false; this.ui(); this.falarSistema(i, ger);
+    this.esperando = false; this.ui(); this.falarSistema(i, ger, w0);
   },
 
   // ---- voz do próprio iPhone (Web Speech): sem rede, sem download, destaque palavra a palavra ----
-  falarSistema(i, ger) {
+  falarSistema(i, ger, w0 = 0) {
     const f = this.frases[i]; if (!f) return;
-    const falado = Local.textoFalavel(f.t) || f.t;
-    const palavras = f.t.split(" "), pesos = palavras.map(p => p.length + 1);
+    const todas = f.t.split(" ");
+    w0 = Math.min(Math.max(w0, 0), todas.length - 1);   // toque duplo numa palavra: fala dela em diante
+    const resto = todas.slice(w0).join(" ");
+    const falado = Local.textoFalavel(resto) || resto;
+    const palavras = todas.slice(w0), pesos = palavras.map(p => p.length + 1);
     const total = pesos.reduce((a, b) => a + b, 0);
     const meu = this._falaId = (this._falaId || 0) + 1;
     const vale = () => meu === this._falaId && ger === this.geracao && this.tocando;
@@ -573,8 +619,8 @@ const leitor = {
       const frac = Math.min(e.charIndex / Math.max(falado.length, 1), 0.999);
       let acum = 0, w = 0;
       for (; w < palavras.length; w++) { acum += pesos[w]; if (acum / total > frac) break; }
-      this.palavra(Math.min(w, palavras.length - 1));
-      this.atualizarTempo(frac * f.t.length / CHARS_POR_SEG / pref.vel);
+      this.palavra(w0 + Math.min(w, palavras.length - 1));
+      this.atualizarTempo(frac * resto.length / CHARS_POR_SEG / pref.vel);
     };
     u.onend = () => { if (vale()) this.aoTerminar(); };
     u.onerror = e => {
@@ -582,7 +628,7 @@ const leitor = {
       toast("O iPhone não conseguiu falar esta frase" + (e.error ? ` (${e.error})` : "") + ".", true); this.pausar();
     };
     this.travarTela();
-    this.palavra(0);
+    this.palavra(w0);
     speechSynthesis.cancel();
     setTimeout(() => { if (vale()) speechSynthesis.speak(u); }, 60);   // o iOS às vezes engole um speak() logo após cancel()
     this.salvarPosicao();
@@ -616,13 +662,15 @@ const leitor = {
     this.irPara(this.idx + d);
   },
 
-  irPara(i, tocar = this.tocando) {
+  // palavra > 0: começa a frase a partir dessa palavra (toque duplo no texto)
+  irPara(i, tocar = this.tocando, palavra = 0) {
     if (this.ehTexto && this.txt.frasesVelhas()) {
-      this.txt.sincronizar().then(ok => { if (ok) this.irPara(i, tocar); });
+      this.txt.sincronizar().then(ok => { if (ok) this.irPara(i, tocar, palavra); });
       return;
     }
     if (!this.frases.length) return;
     this.idx = Math.max(0, Math.min(i, this.frases.length - 1));
+    this.inicio = palavra > 0 ? { i: this.idx, w: palavra } : null;
     if (this.ehTexto) this.txt.caretMudou = false;
     this.audio.pause(); this.pararFalaSistema(); this.geracao++; this.precisaAlmofada = true;
     for (const k of [...this.abortos.keys()]) if (k !== this.idx) this.soltar(k);  // pedidos da posição antiga não valem mais
@@ -638,7 +686,7 @@ const leitor = {
   },
 
   aoTempo() {
-    const a = this.audio; if (!a.duration) return;
+    const a = this.audio; if (!a.duration || this._encerrou) return;   // já passou para a frase seguinte (corte do silêncio final)
     const falado = Math.max(a.duration - PAUSA_FINAL, 0.1);
     const frac = Math.min(a.currentTime / falado, 1);
     const f = this.frases[this.idx]; if (!f) return;
@@ -777,12 +825,15 @@ function criarControleDeTexto(L) {
 
     montarEventos() {
       const el = $("#editorTexto");
-      // modo leitura: clicar numa frase lê a partir dela (arrastar para selecionar/copiar não conta)
-      el.addEventListener("click", e => {
-        if (this.editando || !L.ehTexto) return;
-        const sel = getSelection(); if (sel && !sel.isCollapsed) return;
-        const pos = this.ed.posDe(e.clientX, e.clientY); if (pos == null || !L.frases.length) return;
-        L.irPara(this.fraseEm(pos), true);
+      // modo leitura: toque duplo (ou clique duplo) numa palavra lê a partir dela; um toque só não faz nada (rolar)
+      duploToque(el, (x, y) => {
+        if (this.editando || !L.ehTexto) return false;
+        const pos = this.ed.posDe(x, y); if (pos == null || !L.frases.length) return false;
+        const i = this.fraseEm(pos), f = L.frases[i]; if (!f) return false;
+        let w = 0;
+        for (const m of this.ed.view.state.doc.sliceString(f.o, f.e).matchAll(/\S+/g)) { if (f.o + m.index > pos) break; w++; }
+        L.irPara(i, true, Math.max(w - 1, 0));
+        return true;
       });
       this.ed.scroller.addEventListener("scroll", () => L.aoRolar());
       document.addEventListener("visibilitychange", () => { if (document.hidden && L.ehTexto && this.sujo() && !this.conflito) this.salvarAgora(L.tocando).catch(() => {}); });
@@ -1006,10 +1057,26 @@ $("#btPlay").addEventListener("click", () => leitor.alternar());
 $("#btAnterior").addEventListener("click", () => leitor.passo(-1));
 $("#btProxima").addEventListener("click", () => leitor.passo(1));
 $("#btVoltarBib").addEventListener("click", mostrarBiblioteca);
-$("#leitura").addEventListener("click", e => {
-  const t = e.target.closest(".caixa"); if (!t) return;
-  const i = leitor.frasePorEl(t); if (i >= 0) leitor.irPara(i, true);
+// PDF: toque duplo (ou clique duplo) numa palavra lê a partir dela; um toque só não faz nada (para rolar à vontade)
+duploToque($("#leitura"), (x, y) => {
+  const t = caixaPerto(x, y); if (!t) return false;
+  const i = leitor.frasePorEl(t); if (i < 0) return false;
+  const w = leitor.elDe(i)?.caixas?.indexOf(t) ?? 0;
+  leitor.irPara(i, true, Math.max(w, 0));
+  return true;
 });
+// a caixa da palavra no ponto (ou a mais próxima, se o dedo caiu no espaço entre palavras/linhas)
+function caixaPerto(x, y) {
+  const aqui = document.elementFromPoint(x, y)?.closest(".caixa"); if (aqui) return aqui;
+  const pag = document.elementFromPoint(x, y)?.closest(".pag"); if (!pag) return null;
+  let melhor = null, dist = 28;   // px
+  for (const c of pag.querySelectorAll(".caixa")) {
+    const r = c.getBoundingClientRect();
+    const d = Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom));
+    if (d < dist) { dist = d; melhor = c; }
+  }
+  return melhor;
+}
 $("#leitura").addEventListener("scroll", () => leitor.aoRolar());
 $("#voltarLeitura").addEventListener("click", () => leitor.rolarAteAtual());
 const barra = $("#barraProg");
