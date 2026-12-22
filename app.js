@@ -89,7 +89,7 @@ async function atualizarMotores() {
 async function mostrarBiblioteca() {
   if (leitor.ehTexto && !(await leitor.txt.fecharComSeguranca())) return;   // texto editado: só sai depois de salvo
   leitor.parar();
-  $("#telaLeitor").hidden = true; $("#telaBiblioteca").hidden = false;
+  $("#telaLeitor").hidden = true; $("#telaBiblioteca").hidden = false; modoFoco(false);
   const docs = await api("/api/biblioteca");
   const filtro = $("#buscaBiblioteca").value.trim().toLowerCase();
   const lista = docs.filter(d => !filtro || d.titulo.toLowerCase().includes(filtro));
@@ -1183,6 +1183,19 @@ function aplicarNoite() {
   bt.title = { auto: "Modo noite: automático (liga com a inversão de cores do iPhone)", sim: "Modo noite: ligado", nao: "Modo noite: desligado" }[modo];
 }
 INVERTIDO.addEventListener?.("change", aplicarNoite);
+// modo foco: esconde as barras de cima (voz, velocidade, menu...) e deixa só o texto; um botãozinho no canto traz de volta
+function modoFoco(ligar) {
+  if (document.documentElement.classList.contains("foco") === ligar) return;
+  document.documentElement.classList.toggle("foco", ligar);
+  requestAnimationFrame(() => { if (leitor.doc && !leitor.rolagemManual) leitor.rolarAteAtual(); });
+}
+$("#btFoco").addEventListener("click", () => {
+  modoFoco(true);
+  if (!pref.dicaFoco) { pref.dicaFoco = 1; salvarPref(); toast("Para mostrar os controles de novo, toque na setinha do canto de cima.", false, 5000); }
+});
+$("#btMostrarBarra").addEventListener("click", () => modoFoco(false));
+document.addEventListener("keydown", e => { if (e.key === "Escape" && document.documentElement.classList.contains("foco")) modoFoco(false); });
+
 $("#btNoite").addEventListener("click", () => {
   pref.noite = { auto: "sim", sim: "nao", nao: "auto" }[pref.noite || "auto"]; salvarPref(); aplicarNoite();
   toast({ auto: "Modo noite automático: liga sozinho quando a inversão de cores do iPhone estiver ligada.", sim: "Modo noite ligado: só preto, cinza e texto branco.", nao: "Modo noite desligado." }[pref.noite], false, 4000);

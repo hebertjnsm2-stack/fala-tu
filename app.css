@@ -413,3 +413,15 @@ html.noite .pag img, html.noite-inv .pag img { filter: invert(1) grayscale(1) br
   .busca input { width: 100%; min-width: 0; }
   #buscaInfo:empty { display: none; }
 }
+
+/* ---------- modo foco: só o texto (as barras de cima somem; a setinha do canto traz de volta) ---------- */
+.mostrar-barra { display: none; }
+html.foco #lateral, html.foco #telaLeitor > .barra, html.foco #barraTexto, html.foco #aviso, html.foco #contaPagina { display: none !important; }
+html.foco .mostrar-barra {
+  display: grid; place-items: center; position: fixed; z-index: 60;
+  top: calc(env(safe-area-inset-top, 0px) + 8px); right: calc(env(safe-area-inset-right, 0px) + 10px);
+  width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--linha);
+  background: var(--painel); color: var(--suave); opacity: .55; padding: 0; -webkit-tap-highlight-color: transparent;
+}
+html.foco .mostrar-barra:active, html.foco .mostrar-barra:hover { opacity: 1; }
+html.foco .leitura, html.foco #leitura { padding-top: calc(env(safe-area-inset-top, 0px) + 8px); }
