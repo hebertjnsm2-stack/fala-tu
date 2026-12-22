@@ -13,8 +13,24 @@ export const VOZES_MICROSOFT = [
   { id: "nuvem:en-US-BrianMultilingualNeural", nome: "Brian", genero: "m", desc: "Multilíngue, descontraída" },
 ];
 const SIMULTANEAS = 3;      // pedidos à ponte ao mesmo tempo
-const A_FRENTE = 10;        // frases do plano que valem ser pedidas antes da hora
-const MAX_CACHE = 80;
+const A_FRENTE = 50;        // frases pedidas antes da hora (~8 min de fala): com a tela bloqueada o iPhone pode parar de buscar
+const MAX_CACHE = 160;
+
+// Registro do que acontece na leitura (principalmente com a tela bloqueada), para entender quando e por que parou.
+const DIAG = "falatuDiag";
+export function registrar(msg) {
+  try {
+    const l = JSON.parse(localStorage.getItem(DIAG) || "[]");
+    const h = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    const linha = `${document.hidden ? "[bloq] " : ""}${msg}`;
+    const m = /^(\S+) (.*?)(?: \(x(\d+)\))?$/.exec(l[l.length - 1] || "");
+    if (m && m[2] === linha) l[l.length - 1] = `${h} ${linha} (x${(+m[3] || 1) + 1})`;   // repetida: conta em vez de repetir
+    else l.push(`${h} ${linha}`);
+    localStorage.setItem(DIAG, JSON.stringify(l.slice(-200)));
+  } catch {}
+}
+export function lerRegistro() { try { return JSON.parse(localStorage.getItem(DIAG) || "[]"); } catch { return []; } }
+export function limparRegistro() { localStorage.removeItem(DIAG); }
 const PAUSA_SEM_REDE = 45_000;
 
 /** Instante (s) em que cada palavra do texto ORIGINAL começa, a partir das palavras FALADAS que a Microsoft marcou.
@@ -59,13 +75,16 @@ class Microsoft {
     if (!c) throw new Error("As vozes da Microsoft ainda não foram ligadas neste iPhone: toque em “Puxar da nuvem”.");
     const t0 = performance.now(), juntos = Math.max(this.ativos, 1);
     let r;
+    const pedir = () => fetch(c.url.replace(/\/+$/, "") + "/falar", {
+      method: "POST", headers: { "Content-Type": "application/json", "X-Chave": c.chave },
+      body: JSON.stringify({ texto: normalizar(texto) || texto, voz: voz.split(":")[1] }), signal: sinal,
+    });
     try {
-      r = await fetch(c.url.replace(/\/+$/, "") + "/falar", {
-        method: "POST", headers: { "Content-Type": "application/json", "X-Chave": c.chave },
-        body: JSON.stringify({ texto: normalizar(texto) || texto, voz: voz.split(":")[1] }), signal: sinal,
-      });
+      try { r = await pedir(); }
+      catch (e) { if (e.name === "AbortError") throw e; registrar(`busca falhou (${e.message}); tentando de novo`); r = await pedir(); }   // falha passageira: mais uma vez já
     } catch (e) {
       if (e.name === "AbortError") throw e;
+      registrar(`busca falhou de novo: ${e.message}`);
       this.falhouEm = Date.now(); this.erro = "sem internet";
       const err = new Error("Sem internet para as vozes da Microsoft."); err.semRede = true; throw err;
     }
@@ -77,6 +96,7 @@ class Microsoft {
       err.semRede = r.status >= 500; throw err;
     }
     this.falhouEm = 0; this.erro = "";
+    if (document.hidden) registrar(`busca ok em ${((performance.now() - t0) / 1000).toFixed(1)} s (${this.cache.size + 1} frases guardadas)`);
     const bin = atob(j.audio), bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     const seg = bytes.length / 6000;   // MP3 de 48 kbps
@@ -103,7 +123,8 @@ class Microsoft {
   falar(texto, voz, sinal) { return this.pedir(texto, voz, sinal); }
 
   avancar() {
-    if (this.semRede()) return;
+    if (Date.now() - this.falhouEm < 5000) return;      // acabou de falhar: não fica tentando sem parar (bateria)
+    if (this.semRede() && !document.hidden) return;   // tela bloqueada: continua tentando (não há voz do iPhone para cair)
     for (const f of this.plano) {
       if (this.ativos >= SIMULTANEAS) break;
       const chave = this.chave(f.texto, f.voz);

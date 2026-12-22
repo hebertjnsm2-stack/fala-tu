@@ -443,3 +443,5 @@ html.foco .mostrar-barra {
 html.foco .mostrar-barra svg { width: 28px; height: 28px; stroke-width: 2.6; }
 html.foco .mostrar-barra:active, html.foco .mostrar-barra:hover { opacity: 1; }
 html.foco .leitura, html.foco #leitura { padding-top: calc(env(safe-area-inset-top, 0px) + 8px); }
+
+.diag .registro { white-space: pre-wrap; font: 11px/1.45 ui-monospace, Menlo, monospace; background: var(--painel); border: 1px solid var(--linha); border-radius: 8px; padding: 8px 10px; max-height: 260px; overflow: auto; color: var(--texto); }

@@ -586,7 +586,8 @@ const leitor = {
     const w0 = this.inicio?.i === i ? this.inicio.w : 0;   // toque duplo numa palavra: a frase começa dela
     this.inicio = null;
     if (pref.voz.startsWith("sistema:")) { this.esperando = false; this.ui(); this.falarSistema(i, ger, w0); return; }
-    if (pref.voz.startsWith("nuvem:") && Local.microsoft.semRede() && !this.buffers.has(i)) { this.lerSemRede(i, ger, w0); return; }
+    if (pref.voz.startsWith("nuvem:") && Local.microsoft.semRede() && !this.buffers.has(i) && !document.hidden) { this.lerSemRede(i, ger, w0); return; }
+    if (document.hidden) Local.registrar(`frase ${i + 1}: ${this.buffers.has(i) ? "já baixada" : "buscando"}`);
     const faltava = !this.buffers.has(i);
     this.esperando = faltava; this.ui();
     this.planejar();                                   // manda a janela ao servidor já, sem esperar
@@ -594,14 +595,22 @@ const leitor = {
     let aud, aviso = setInterval(() => { if (this.esperando) this.mostrarEspera(); }, 1500);
     try {
       aud = await this.buscarAudio(i);
-      if (faltava || this.precisaAlmofada) {           // começando ou a fila secou: junta áudio à frente
+      if ((faltava || this.precisaAlmofada) && !document.hidden) {   // tela bloqueada: sem esperar "almofada" (o relógio do app quase para)           // começando ou a fila secou: junta áudio à frente
         this.precisaAlmofada = false; this.fase = "almofada";
         this.esperando = true; this.ui();
         if (!(await this.acumular(i, ger))) return;
       }
     } catch (e) {
       if (e.message === "cancelado") return;
-      if (pref.voz.startsWith("nuvem:") && Local.microsoft.semRede()) { if (ger === this.geracao && i === this.idx && this.tocando) this.lerSemRede(i, ger, w0); return; }
+      if (pref.voz.startsWith("nuvem:") && Local.microsoft.semRede()) {
+        if (ger !== this.geracao || i !== this.idx || !this.tocando) return;
+        if (document.hidden) {   // tela bloqueada: a voz do iPhone não funciona assim; continua quando a tela voltar
+          Local.registrar(`frase ${i + 1}: sem áudio (${e.message}); parou e retoma ao desbloquear`);
+          this.pausar(); this._retomar = true; return;
+        }
+        this.lerSemRede(i, ger, w0); return;
+      }
+      if (document.hidden) Local.registrar(`frase ${i + 1}: erro ${e.message}`);
       toast(e.message, true, 8000); this.pausar();
       return;
     } finally { clearInterval(aviso); }
@@ -1086,6 +1095,7 @@ document.addEventListener("paste", e => {
 
 leitor.audios.forEach(a => {
   a.addEventListener("ended", () => { if (a === leitor.audio) leitor.aoTerminar(); });
+  for (const ev of ["error", "stalled"]) a.addEventListener(ev, () => { if (document.hidden && a === leitor.audio) Local.registrar(`áudio: ${ev}${a.error ? " " + a.error.code : ""}`); });
   a.addEventListener("timeupdate", () => { if (a === leitor.audio) leitor.aoTempo(); });
 });
 (function animar() { if (leitor.tocando && !leitor.audio.paused) leitor.aoTempo(); requestAnimationFrame(animar); })();
@@ -1335,7 +1345,11 @@ function mostrarDiagVozes() {
   $("#diagVozes").innerHTML = `<p>${resumo}</p>
     <p class="aviso-voz">As vozes <b>Aprimoradas/Premium/Siri</b> baixadas em Ajustes <b>não aparecem</b> aqui: o iOS só entrega ao Safari as vozes que já vêm instaladas. Se as vozes do iPhone soarem robóticas, use a <b>Voz natural</b> (Dora ou Alex).</p>
     <details><summary>Ver as vozes liberadas (${d.pt.length})</summary><ul>${linhas || "<li>Nenhuma.</li>"}</ul>
-    <p class="uri">${d.appInstalado ? "Aberto pelo ícone da Tela de Início." : "Aberto no Safari (não pelo ícone)."}</p></details>`;
+    <p class="uri">${d.appInstalado ? "Aberto pelo ícone da Tela de Início." : "Aberto no Safari (não pelo ícone)."}</p></details>
+    <details id="regLeitura"><summary>Registro da leitura com a tela bloqueada</summary>
+    <pre class="registro">${esc(Local.lerRegistro().slice(-80).reverse().join("\n") || "Nada registrado ainda.")}</pre>
+    <button class="bt-sec" id="btLimparReg">Limpar registro</button></details>`;
+  $("#btLimparReg").onclick = () => { Local.limparRegistro(); mostrarDiagVozes(); $("#regLeitura").open = true; };
 }
 async function atualizarVozesSeMudou() {
   try {
@@ -1345,6 +1359,11 @@ async function atualizarVozesSeMudou() {
 }
 if (window.speechSynthesis) speechSynthesis.addEventListener("voiceschanged", () => atualizarVozesSeMudou());
 document.addEventListener("visibilitychange", () => { if (!document.hidden) atualizarVozesSeMudou(); });
+// registro da leitura com a tela bloqueada, e retomada se parou por falta de áudio enquanto estava bloqueada
+document.addEventListener("visibilitychange", () => {
+  if (leitor.tocando || leitor._retomar) Local.registrar(document.hidden ? `tela bloqueada/app em segundo plano (lendo a frase ${leitor.idx + 1})` : "tela de volta");
+  if (!document.hidden && leitor._retomar) { leitor._retomar = false; toast("Continuando a leitura.", false, 2500); leitor.tocar(); }
+});
 
 async function testarVozNatural() {
   const out = $("#resBench"), bt = $("#btBench");

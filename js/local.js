@@ -4,7 +4,7 @@ import { banco } from "./banco.js";
 import { agrupar, montarEstrutura, posPorOffset } from "./segmentar.js";
 import { extrairPdf, imagemPagina, esquecerPdf } from "./pdf.js";
 import { kokoro, VOZES_NATURAIS } from "./kokoro.js";
-import { microsoft, VOZES_MICROSOFT } from "./microsoft.js";
+import { microsoft, VOZES_MICROSOFT, registrar, lerRegistro, limparRegistro } from "./microsoft.js";
 import { normalizar } from "./normalizar.js";
 import { importar } from "./importar.js";
 import { sincronizar } from "./nuvem.js";
@@ -228,6 +228,7 @@ window.fetch = (url, opt = {}) => {
 window.Local = {
   kokoro,
   microsoft,
+  registrar, lerRegistro, limparRegistro,
   diagnosticoVozes,
   importar,
   sincronizar,
