@@ -10,6 +10,10 @@
   --acento2: #ffb27a;
   --frase: rgba(255, 170, 90, .20);
   --palavra: rgba(255, 196, 60, .55);
+  --palavraFundo: #ffc43c;   /* palavra lida agora: fundo cheio + letra escura (bem visível) */
+  --palavraTinta: #141414;
+  --palavraBorda: #ffb000;
+  --setaFundo: var(--acento); --setaTinta: #ffffff; --setaBorda: rgba(255,255,255,.25);
   --papel: #2a2c31;
   --tinta: #e6e4de;
   --raio: 12px;
@@ -145,7 +149,7 @@ input:focus, textarea:focus { border-color: var(--acento); }
 #leitura, #editorTexto { touch-action: manipulation; }   /* toque duplo = ler daqui (sem o zoom do Safari) */
 .caixa:hover { background: rgba(255, 138, 61, .10); }
 .caixa.frase { background: var(--frase); }
-.caixa.palavra { background: var(--palavra); }
+.caixa.palavra { background: var(--palavra); box-shadow: 0 0 0 2px var(--palavraBorda); border-radius: 3px; }
 
 .achado { outline: 2px solid #6bb6ff; outline-offset: 1px; }
 
@@ -169,7 +173,7 @@ input:focus, textarea:focus { border-color: var(--acento); }
 .editor-texto:not(.editando) .cm-content { cursor: pointer; }
 .editor-texto ::selection, .editor-texto .cm-content ::selection { background: rgba(255, 138, 61, .35); }
 .cm-frase { background: var(--frase); border-radius: 3px; }
-.cm-palavra { background: var(--palavra); border-radius: 3px; }
+.cm-palavra { background: var(--palavraFundo); color: var(--palavraTinta); box-shadow: 0 0 0 2px var(--palavraFundo); border-radius: 3px; }
 .cm-achado { outline: 2px solid #6bb6ff; outline-offset: 1px; border-radius: 2px; }
 
 .voltar-leitura {
@@ -319,7 +323,7 @@ dialog textarea { height: 280px; resize: vertical; line-height: 1.5; }
 .layout-texto .caixa { position: static; border-radius: 4px; cursor: default; -webkit-tap-highlight-color: transparent; }
 .layout-texto .caixa:hover { background: none; }
 .layout-texto .caixa.frase { background: var(--frase); box-shadow: .28em 0 0 var(--frase); }
-.layout-texto .caixa.palavra { background: var(--palavra); box-shadow: none; }
+.layout-texto .caixa.palavra { background: var(--palavraFundo); color: var(--palavraTinta); box-shadow: 0 0 0 .1em var(--palavraFundo); border-radius: .18em; }
 @media (max-width: 760px) { .layout-texto .pag { padding: 0 16px 6px; } }
 
 /* ---------- modo noite: só preto, cinza e texto branco (gerado por gen_noite.mjs) ---------- */
@@ -346,6 +350,12 @@ html.noite {
   --alertaTexto: #cfcfcf;
   --ponto: #6e6e6e;
   --contorno: #7a7a7a;
+  --palavraFundo: #ececec;
+  --palavraTinta: #000000;
+  --palavraBorda: #ffffff;
+  --setaFundo: #3a3a3a;
+  --setaTinta: #f2f2f2;
+  --setaBorda: #9a9a9a;
 }
 /* com a "inversão de cores" do iPhone ligada, o sistema inverte a tela: estas cores, invertidas, dão o mesmo resultado */
 html.noite-inv {
@@ -371,6 +381,12 @@ html.noite-inv {
   --alertaTexto: #303030;
   --ponto: #919191;
   --contorno: #858585;
+  --palavraFundo: #131313;
+  --palavraTinta: #ffffff;
+  --palavraBorda: #000000;
+  --setaFundo: #c5c5c5;
+  --setaTinta: #0d0d0d;
+  --setaBorda: #656565;
 }
 html.noite body { background: var(--fundo); }
 html.noite .play, html.noite .bt { background: var(--botao); color: var(--botaoTexto); }
@@ -420,8 +436,10 @@ html.foco #lateral, html.foco #telaLeitor > .barra, html.foco #barraTexto, html.
 html.foco .mostrar-barra {
   display: grid; place-items: center; position: fixed; z-index: 60;
   top: calc(env(safe-area-inset-top, 0px) + 8px); right: calc(env(safe-area-inset-right, 0px) + 10px);
-  width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--linha);
-  background: var(--painel); color: var(--suave); opacity: .55; padding: 0; -webkit-tap-highlight-color: transparent;
+  width: 48px; height: 48px; border-radius: 50%; border: 2px solid var(--setaBorda);
+  background: var(--setaFundo); color: var(--setaTinta); opacity: .95; padding: 0; -webkit-tap-highlight-color: transparent;
+  box-shadow: 0 3px 12px rgba(0,0,0,.5);
 }
+html.foco .mostrar-barra svg { width: 28px; height: 28px; stroke-width: 2.6; }
 html.foco .mostrar-barra:active, html.foco .mostrar-barra:hover { opacity: 1; }
 html.foco .leitura, html.foco #leitura { padding-top: calc(env(safe-area-inset-top, 0px) + 8px); }
