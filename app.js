@@ -113,7 +113,7 @@ async function mostrarBiblioteca() {
     const d = lista[i];
     const prog = d.paginas > 1 ? d.pos.pagina / (d.paginas - 1) : (d.pos.frase ? 0.5 : 0);
     card.querySelector(".meta").textContent =
-      `${d.tipo === "pdf" ? d.paginas + " pág. · " : ""}${d.pos.pagina || d.pos.frase ? "parou na pág. " + (d.pos.pagina + 1) + (prog >= 0.01 ? " · " + Math.round(prog * 100) + "%" : "") : "não iniciado"}`;
+      `${d.tipo === "pdf" ? d.paginas + " pág. · " : ""}${d.pos.pagina || d.pos.frase ? "parou na pág. " + (d.pos.pagina + 1) + (d.paginas > 1 && prog >= 0.01 ? " · " + Math.round(prog * 100) + "%" : "") : "não iniciado"}`;
     card.insertAdjacentHTML("beforeend", `<div class="barrinha"><div style="width:${Math.round(prog * 100)}%"></div></div>`);
   });
 }
@@ -1223,7 +1223,8 @@ INVERTIDO.addEventListener?.("change", aplicarNoite);
 function modoFoco(ligar) {
   if (document.documentElement.classList.contains("foco") === ligar) return;
   document.documentElement.classList.toggle("foco", ligar);
-  requestAnimationFrame(() => { if (leitor.doc && !leitor.rolagemManual) leitor.rolarAteAtual(); });
+  // depois que as páginas do PDF se reajustarem à nova largura (dois quadros), põe a frase lida de volta na tela
+  requestAnimationFrame(() => requestAnimationFrame(() => { if (leitor.doc && !leitor.rolagemManual) leitor.rolarAteAtual(); }));
 }
 $("#btFoco").addEventListener("click", () => {
   modoFoco(true);
@@ -1255,7 +1256,7 @@ aplicarNoite();
 
 // menu lateral: recolher / mostrar (botão, ou Ctrl+B). O PDF ganha a largura que o menu liberou.
 function reajustarPaginasPdf() {
-  if (leitor.doc?.tipo !== "pdf" || $("#telaLeitor").hidden) return;
+  if (leitor.doc?.tipo !== "pdf" || leitor.layoutTexto || $("#telaLeitor").hidden) return;
   const el = $("#leitura"), pags = $$(".pag", el); if (!pags.length) return;
   const w = Math.min(el.clientWidth - 48, 900) * leitor.zoom;
   if (Math.abs(parseFloat(pags[0].style.width) - w) < 0.5) return;
@@ -1265,6 +1266,7 @@ function reajustarPaginasPdf() {
   const b = ancora?.getBoundingClientRect();
   const frac = b ? (rc.top - b.top) / b.height : 0;
   pags.forEach(p => (p.style.width = w + "px"));
+  clearTimeout(leitor._garantiaRolagem);   // a "garantia" de rolagem foi calculada com a largura antiga: não vale mais
   if (ancora) {
     const n = ancora.getBoundingClientRect();
     leitor._rolandoSozinho = Date.now();
