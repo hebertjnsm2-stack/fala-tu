@@ -200,6 +200,7 @@ zona.addEventListener("drop", e => {
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-acao]"); if (!b) return;
   const acao = b.dataset.acao;
+  if (b.closest("#lateral")) menuCel(false);   // iPhone: a gaveta sai da frente do que a opção abre
   if (acao === "texto") { $("#tituloTexto").value = ""; $("#corpoTexto").value = ""; $("#dlgTexto").showModal(); $("#corpoTexto").focus(); }
   if (acao === "pdf") $("#arquivoPdf").click();
   if (acao === "importar") $("#arquivoImport").click();
@@ -240,7 +241,7 @@ const leitor = {
 
   async abrir(id, aviso, tocarJa, editar = false) {
     if (this.ehTexto && !(await this.txt.fecharComSeguranca())) return;   // trocar de documento com texto editado: salva antes
-    this.parar();
+    this.parar(); menuCel(false);
     const d = await api(`/api/documentos/${id}`);
     this.doc = d; this.buffers.clear(); this.geracao++; this._acum = null;
     this.achatar();
@@ -1314,12 +1315,22 @@ new ResizeObserver(() => {
   requestAnimationFrame(() => { reajusteAgendado = false; reajustarPaginasPdf(); });
 }).observe($("#leitura"));
 
+// No iPhone em pé o menu é uma gaveta por cima do conteúdo: abre ao iniciar (se não ficou recolhido), fecha sozinho
+// ao escolher uma opção ou abrir um documento (sem mudar a preferência) e recolhe de vez pelo botão ou tocando fora.
+const CEL = matchMedia("(max-width: 760px)");
+function menuCel(abrir) { document.documentElement.classList.toggle("menu-cel", !!abrir && CEL.matches); }
 function mostrarLateral(visivel) {
   pref.lateralRecolhida = !visivel; salvarPref();
   document.documentElement.classList.toggle("lateral-recolhida", !visivel);
+  menuCel(visivel);
   $$("[data-lateral]").forEach(b => b.setAttribute("aria-expanded", String(visivel)));
 }
-$$("[data-lateral]").forEach(b => b.addEventListener("click", () => mostrarLateral(pref.lateralRecolhida)));
+function alternarLateral() {
+  const aberto = CEL.matches ? document.documentElement.classList.contains("menu-cel") : !pref.lateralRecolhida;
+  mostrarLateral(!aberto);
+}
+$$("[data-lateral]").forEach(b => b.addEventListener("click", alternarLateral));
+$("#veuLateral").addEventListener("click", () => mostrarLateral(false));
 mostrarLateral(!pref.lateralRecolhida);
 
 // busca no documento
@@ -1363,7 +1374,7 @@ document.addEventListener("keydown", e => {
 }, true);
 document.addEventListener("keydown", e => {
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "b" && !document.querySelector("dialog[open]")) {
-    e.preventDefault(); mostrarLateral(pref.lateralRecolhida); return;
+    e.preventDefault(); alternarLateral(); return;
   }
   if ($("#telaLeitor").hidden || e.target.matches("input, textarea") || e.target.isContentEditable || document.querySelector("dialog[open]")) return;
   if (e.code === "Space") { e.preventDefault(); leitor.alternar(); }

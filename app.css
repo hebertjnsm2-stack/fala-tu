@@ -46,7 +46,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   html.lateral-recolhida .icone.bt-abrir-lateral { display: grid; }
 }
 @media (prefers-reduced-motion: reduce) { #lateral, html.lateral-recolhida #lateral { transition: none !important; } }
-@media (max-width: 760px) { .icone.bt-lateral, .icone.bt-abrir-lateral { display: none !important; } }
+#veuLateral { display: none; }
 .logo { width: 34px; height: 34px; border-radius: 9px; display: block; }
 nav { display: flex; flex-direction: column; gap: 2px; }
 nav button {
@@ -498,8 +498,30 @@ button { -webkit-user-select: none; user-select: none; touch-action: manipulatio
   body { font-size: 16px; }
   input, textarea, select { font-size: 16px !important; }   /* < 16px o Safari dá zoom ao tocar no campo */
 
-  /* a barra antiga (logo + ícones sem nome) some: as ações estão na Biblioteca (os campos de arquivo continuam lá) */
-  #lateral { position: fixed !important; width: 1px !important; height: 1px !important; overflow: hidden; clip-path: inset(50%); padding: 0 !important; border: 0 !important; }
+  /* menu da esquerda: como a coluna do PC, mas abre por cima do conteúdo (gaveta). O botão de painel
+     no canto de cima recolhe e mostra; tocar fora também recolhe. */
+  #lateral {
+    position: fixed; z-index: 70; top: 0; bottom: 0; left: 0; width: min(280px, 84vw);
+    flex-direction: column; align-items: stretch; gap: 0; overflow-y: auto; overscroll-behavior: contain;
+    padding: calc(var(--seguro-topo) + 12px) 12px calc(var(--seguro-baixo) + 14px) calc(12px + var(--seguro-esq));
+    border-right: .5px solid var(--linha); border-bottom: 0;
+    transform: translateX(-105%); visibility: hidden; transition: transform .24s ease, visibility 0s .24s;
+  }
+  html.menu-cel #lateral { transform: none; visibility: visible; transition: transform .24s ease; box-shadow: 0 0 50px rgba(0,0,0,.55); }
+  #veuLateral { display: block; position: fixed; inset: 0; z-index: 69; background: rgba(0,0,0,.45); opacity: 0; pointer-events: none; transition: opacity .24s ease; }
+  html.menu-cel #veuLateral { opacity: 1; pointer-events: auto; }
+  #lateral .marca { padding: 0 2px 18px 8px; font-size: 21px; }
+  #lateral .marca .logo { width: 34px; height: 34px; }
+  #lateral nav { flex-direction: column; gap: 2px; }
+  #lateral nav button { padding: 12px 10px; font-size: 17px; gap: 14px; border-radius: 11px; }
+  #lateral nav button:active { background: var(--painel2); }
+  #lateral nav button svg { width: 23px; height: 23px; }
+  #lateral .motores { display: flex; }
+  .icone.bt-lateral { display: grid; width: 44px; height: 44px; padding: 0; border-radius: 50%; place-items: center; }
+  .icone.bt-lateral svg, .icone.bt-abrir-lateral svg { width: 23px; height: 23px; stroke-width: 2; }
+  html:not(.menu-cel) .icone.bt-abrir-lateral { display: grid; }
+  .topo-biblioteca .bt-abrir-lateral { width: 40px; height: 40px; padding: 0; border-radius: 50%; place-items: center; background: var(--painel2); color: var(--acento2); }
+  @media (prefers-reduced-motion: reduce) { #lateral, #veuLateral { transition: none !important; } }
 
   /* ---------- Biblioteca ---------- */
   #telaBiblioteca { padding: calc(var(--seguro-topo) + 10px) calc(16px + var(--seguro-dir)) calc(28px + var(--seguro-baixo)) calc(16px + var(--seguro-esq)); }
