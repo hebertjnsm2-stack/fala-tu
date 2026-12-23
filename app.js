@@ -8,7 +8,8 @@ const JANELA_FRASES = 80;           // frases que o servidor gera à frente (a a
 const JANELA_CHARS = 9000;          // ...ou até este tanto de texto, o que vier primeiro
 const BLOBS_A_FRENTE = 8;           // frases já baixadas do servidor, prontas para tocar sem intervalo
 const ALMOFADA_S = 3.5;             // segundos de escuta a juntar à frente (velocidade alta) antes de tocar, se o motor não anda folgado
-const VELOCIDADES = [0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5];
+const VELOCIDADES = [0.5, 0.6, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 3.5, 4];
+const VEL_MIN = 0.5, VEL_MAX = 4, VEL_PASSO = 0.05;   // a velocidade livre vai de 0,5x a 4x
 
 const pref = carregarPref();
 function carregarPref() {
@@ -1160,15 +1161,48 @@ barra.addEventListener("input", () => { barra._arrastando = true; });
 barra.addEventListener("change", () => { barra._arrastando = false; leitor.irPara(+barra.value); });
 
 // velocidade
+// Além dos atalhos prontos, dá para escolher qualquer velocidade de 0,5x a 4x: − e + mudam de 0,05 em 0,05
+// e o campo aceita o número digitado (1,35 ou 1.35).
+const fmtVel = v => v.toFixed(Math.round(v * 100) % 10 ? 2 : 1);
+const lerVel = t => parseFloat(String(t).replace(",", ".").replace(/x$/i, ""));
 function montarVelocidades() {
-  $("#btVel").textContent = pref.vel.toFixed(pref.vel % 1 ? (pref.vel * 100 % 10 ? 2 : 1) : 1) + "x";
-  $("#popVel").innerHTML = VELOCIDADES.map(v => `<button data-v="${v}" class="${v === pref.vel ? "sel" : ""}">${v}x</button>`).join("");
+  const pop = $("#popVel");
+  if (!pop.querySelector(".vel-livre")) {
+    pop.innerHTML = `<div class="vel-livre">
+        <button data-d="-1" aria-label="Mais devagar" title="Mais devagar (−0,05)">−</button>
+        <label><input id="velLivre" type="text" inputmode="decimal" autocomplete="off" aria-label="Velocidade (de 0,5 a 4)">x</label>
+        <button data-d="1" aria-label="Mais rápido" title="Mais rápido (+0,05)">+</button>
+      </div>
+      <div class="vel-prontas">${VELOCIDADES.map(v => `<button data-v="${v}">${fmtVel(v)}x</button>`).join("")}</div>
+      <div class="vel-dica">Qualquer valor de 0,5x a 4x</div>`;
+    const ent = $("#velLivre");
+    ent.addEventListener("keydown", e => {
+      if (e.key === "Enter") { e.preventDefault(); ent.blur(); }   // ao sair do campo o "change" aplica o valor
+      else if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); passoVel(e.key === "ArrowUp" ? 1 : -1); }
+      else if (e.key === "Escape") { ent.value = fmtVel(pref.vel); ent.blur(); pop.hidden = true; }
+    });
+    ent.addEventListener("change", () => definirVel(lerVel(ent.value)));
+    ent.addEventListener("focus", () => ent.select());
+  }
+  $("#btVel").textContent = fmtVel(pref.vel) + "x";
+  pop.querySelectorAll("[data-v]").forEach(b => b.classList.toggle("sel", Math.abs(+b.dataset.v - pref.vel) < 0.001));
+  pop.querySelector('[data-d="-1"]').disabled = pref.vel <= VEL_MIN + 0.001;
+  pop.querySelector('[data-d="1"]').disabled = pref.vel >= VEL_MAX - 0.001;
+  const ent = $("#velLivre"); if (document.activeElement !== ent) ent.value = fmtVel(pref.vel);
 }
-$("#btVel").addEventListener("click", e => { e.stopPropagation(); $("#popVel").hidden = !$("#popVel").hidden; });
-$("#popVel").addEventListener("click", e => {
-  const v = +e.target.dataset.v; if (!v) return;
+function definirVel(v) {
+  if (!isFinite(v) || v <= 0) { montarVelocidades(); $("#velLivre").value = fmtVel(pref.vel); toast("Digite uma velocidade de 0,5 a 4 (por exemplo 1,35).", true, 2500); return; }
+  v = Math.round(Math.min(VEL_MAX, Math.max(VEL_MIN, v)) * 100) / 100;
   pref.vel = v; salvarPref(); leitor.audios.forEach(a => { a.playbackRate = a.defaultPlaybackRate = v; }); montarVelocidades(); leitor.atualizarTempo();
-  $("#popVel").hidden = true;
+  $("#velLivre").value = fmtVel(v);   // mostra o valor como ficou (ex.: 9 vira 4.0)
+}
+function passoVel(d) { definirVel((Math.round(pref.vel / VEL_PASSO) + d) * VEL_PASSO); }
+$("#btVel").addEventListener("click", e => { e.stopPropagation(); $("#popVel").hidden = !$("#popVel").hidden; if (!$("#popVel").hidden) montarVelocidades(); });
+$("#popVel").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.d) { passoVel(+b.dataset.d); return; }   // − e + deixam a janelinha aberta para ir ajustando
+  const v = +b.dataset.v; if (!v) return;
+  definirVel(v); $("#popVel").hidden = true;
 });
 document.addEventListener("click", e => { if (!e.target.closest(".menu-vel")) $("#popVel").hidden = true; });
 
