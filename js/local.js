@@ -1,13 +1,16 @@
 // O "servidor" do Fala tu dentro do navegador: o app.js continua chamando /api/..., mas aqui quem responde é o
-// próprio iPhone (biblioteca em IndexedDB, PDF via pdf.js, voz do iPhone ou Kokoro em WASM). Nenhum dado sai do aparelho.
+// próprio aparelho (biblioteca em IndexedDB, PDF via pdf.js, voz do sistema ou Kokoro em WASM). Nenhum dado sai dele.
 import { banco } from "./banco.js";
 import { agrupar, montarEstrutura, posPorOffset } from "./segmentar.js";
-import { extrairPdf, imagemPagina, esquecerPdf } from "./pdf.js";
+import { extrairPdf, imagemPagina, caixasDaPagina, esquecerPdf } from "./pdf.js";
 import { kokoro, VOZES_NATURAIS } from "./kokoro.js";
 import { microsoft, VOZES_MICROSOFT, registrar, lerRegistro, limparRegistro } from "./microsoft.js";
 import { normalizar } from "./normalizar.js";
 import { importar } from "./importar.js";
 import { sincronizar } from "./nuvem.js";
+import { exportacoes } from "./exportar.js";
+
+const PC = !!window.FALATU_PC;   // aberto num computador (lateral.js)
 
 const agora = () => Date.now() / 1000;
 const json = (obj, status = 200, extra = {}) =>
@@ -15,34 +18,43 @@ const json = (obj, status = 200, extra = {}) =>
 const erro = (status, detail) => json({ detail }, status);
 const LIMITE_TEXTO = 20_000_000;
 
-// ---------- vozes do sistema (iPhone) ----------
+// ---------- vozes do sistema (iPhone ou computador) ----------
 // O Safari do iPhone só entrega aos sites as vozes que já vêm instaladas: as "Aprimoradas/Premium/Siri" baixadas em
 // Ajustes NÃO aparecem aqui (limite do iOS). Por isso o app mostra o que o iOS liberou e oferece a Voz natural.
+// No computador: o Edge entrega também as vozes "Online (Natural)" da Microsoft; o Chrome, só as instaladas no Windows.
 const ehPt = v => /^pt([-_]|$)/i.test(v.lang);
 const ROBOTICAS = /\b(eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley)\b/i;   // vozes "Eloquence" do iOS
 function qualidade(v) {
   const t = (v.voiceURI + " " + v.name).toLowerCase();
+  if (/online \(natural\)/.test(t)) return "natural";
   if (/premium/.test(t)) return "premium";
   if (/enhanced|aprimorad/.test(t)) return "aprimorada";
   if (/eloquence/.test(t) || ROBOTICAS.test(v.name)) return "robotica";
   return "padrao";
 }
-const DESC_QUALIDADE = {
+const DESC_QUALIDADE = PC ? {
+  natural: "Voz natural do Edge · precisa de internet",
+  padrao: "Voz do computador · instantânea, funciona sem internet",
+} : {
   premium: "Voz do iPhone · alta qualidade · instantânea",
   aprimorada: "Voz do iPhone · alta qualidade · instantânea",
   padrao: "Voz do iPhone · instantânea, funciona sem internet",
   robotica: "Voz do iPhone · robótica (estilo Eloquence)",
 };
 function vozesDoSistema() {
-  const ordem = { premium: 0, aprimorada: 1, padrao: 2, robotica: 3 };
+  const ordem = { natural: 0, premium: 0, aprimorada: 1, padrao: 2, robotica: 3 };
+  const desc = v => DESC_QUALIDADE[qualidade(v)] || DESC_QUALIDADE.padrao;
   // pt-BR antes de pt-PT; dentro de cada um, a melhor qualidade primeiro
-  const peso = v => (/pt[-_]BR/i.test(v.lang) ? 0 : 10) + ordem[qualidade(v)];
-  return (window.speechSynthesis?.getVoices() || []).filter(ehPt)
+  const peso = v => (/pt[-_]BR/i.test(v.lang) ? 0 : 10) + ordem[qualidade(v)] - (PC && /francisca|maria/i.test(v.name) ? 0.5 : 0);
+  const todas = (window.speechSynthesis?.getVoices() || []).filter(ehPt);
+  const semGoogle = todas.filter(v => !/^google /i.test(v.name));   // a voz do Google (Chrome) emudece em frases de mais de ~14 s: só se não houver outra
+  return (semGoogle.length ? semGoogle : todas)
     .sort((a, b) => peso(a) - peso(b) || a.name.localeCompare(b.name)).map(v => ({
-      id: "sistema:" + v.voiceURI, nome: v.name.replace(/\s*\((aprimorada|premium|enhanced)[^)]*\)/i, "").replace(/\s*\(Portugu[êe]s[^)]*\)\)?/i, "").trim() || v.name,
+      id: "sistema:" + v.voiceURI, nome: v.name.replace(/\s*\((aprimorada|premium|enhanced)[^)]*\)/i, "").replace(/\s*\(Portugu[êe]s[^)]*\)\)?/i, "")
+        .replace(/^Microsoft\s+/i, "").replace(/\s+Online \(Natural\)/i, "").replace(/\s+-\s+Portugu.*$/i, "").trim() || v.name,
       motor: "sistema", tipo: "pronta", qualidade: qualidade(v),
-      genero: /luciana|fernanda|joana|catarina|francisca|maria|raquel|vit[oó]ria|camila|flo|sandy|shelley|grandma/i.test(v.name) ? "f" : "m",
-      desc: (/pt[-_]PT/i.test(v.lang) ? "Português de Portugal · " : "") + DESC_QUALIDADE[qualidade(v)],
+      genero: /luciana|fernanda|joana|catarina|francisca|thalita|maria|helo[ií]sa|helia|raquel|vit[oó]ria|camila|google|flo|sandy|shelley|grandma/i.test(v.name) ? "f" : "m",
+      desc: (/pt[-_]PT/i.test(v.lang) ? "Português de Portugal · " : "") + desc(v),
     }));
 }
 // No iOS a lista pode chegar atrasada (e nem sempre com o evento voiceschanged): confere de tempos em tempos.
@@ -101,7 +113,7 @@ async function criarPdf(corpo) {
     criado: agora(), pos: { pagina: 0, frase: 0 }, aberto: agora(),
   };
   await banco.gravarPdf(id, arq);
-  await banco.gravarDoc(id, { info, estrutura: { tipo: "pdf", paginas: r.paginas } });
+  await banco.gravarDoc(id, { info, estrutura: { tipo: "pdf", paginas: r.paginas, caixas: 2 } });
   if (!frases) info.aviso = "Esse PDF não tem texto selecionável (parece escaneado/foto). Dá pra ver as páginas, mas não tem o que ler em voz alta.";
   return json(info);
 }
@@ -152,7 +164,7 @@ async function falarMicrosoft(texto, voz, sinal) {
 async function falar(corpo, sinal) {
   const { texto, voz } = corpo;
   if (voz?.startsWith("nuvem:")) return falarMicrosoft(texto, voz, sinal);
-  if (!voz?.startsWith("kokoro:")) return json({ erro: "Essa voz toca direto no iPhone.", estado: "erro" }, 400);
+  if (!voz?.startsWith("kokoro:")) return json({ erro: "Essa voz toca direto no aparelho.", estado: "erro" }, 400);
   if (kokoro.estado === "erro") return json({ erro: kokoro.msg, estado: "erro" }, 503);
   if (kokoro.estado !== "pronto") { kokoro.iniciar(); return json({ erro: kokoro.msg || "Carregando a voz natural…", estado: "carregando" }, 503); }
   try {
@@ -172,6 +184,20 @@ async function preparar(corpo) {
   return json(kokoro.preparar(corpo.textos.slice(0, 14).map(t => String(t).slice(0, 2000)), corpo.voz));
 }
 
+// ---------- Baixar MP3 (computador) ----------
+async function exportar({ doc, voz, de = 1, ate = 1 }) {
+  const d = await banco.lerDoc(doc);
+  if (!d) return erro(404, "Documento não encontrado (talvez tenha sido apagado).");
+  if (exportacoes.impedimento(voz)) return erro(400, exportacoes.impedimento(voz));
+  const pags = d.estrutura.paginas;
+  de = Math.max(de, 1); ate = Math.min(Math.max(ate, de), pags.length);
+  const frases = pags.slice(de - 1, ate).flatMap(p => p.frases.map(f => f.t.slice(0, 2000)));
+  if (!frases.length) return erro(400, "Não há texto nessas páginas.");
+  const titulo = d.info.titulo + (d.info.tipo === "pdf" ? ` (p${de}-${ate})` : "");
+  const nome = (titulo.replace(/[\\/:*?"<>|\x00-\x1f]/g, "").trim() || "Fala tu") + ".mp3";
+  return json({ job: exportacoes.criar({ doc, titulo, nome, voz, frases }) });
+}
+
 async function rotear(metodo, caminho, opt) {
   let m;
   if (caminho === "/status") {
@@ -182,7 +208,8 @@ async function rotear(metodo, caminho, opt) {
   }
   if (caminho === "/vozes" && metodo === "GET") {
     await aguardarVozes();
-    const naturais = VOZES_NATURAIS.map(v => ({ ...v, motor: "kokoro", tipo: "pronta", desc: "Natural (experimental) · baixa ~92 MB; no iPhone pode gerar mais devagar que a fala" }));
+    const naturais = VOZES_NATURAIS.map(v => ({ ...v, motor: "kokoro", tipo: "pronta", desc: PC ? "Natural · baixa ~92 MB uma vez e depois funciona sem internet"
+      : "Natural (experimental) · baixa ~92 MB; no iPhone pode gerar mais devagar que a fala" }));
     const daMicrosoft = microsoft.configurada ? VOZES_MICROSOFT.map(v => ({ ...v, motor: "nuvem", tipo: "pronta" })) : [];
     return json([...daMicrosoft, ...vozesDoSistema(), ...naturais]);
   }
@@ -208,7 +235,12 @@ async function rotear(metodo, caminho, opt) {
       return json({ ok: true });
     }
   }
-  if (caminho.startsWith("/exportar")) return erro(400, "Baixar MP3 só existe na versão do computador.");
+  if (caminho === "/exportar" && metodo === "POST") return exportar(await lerCorpo(opt));
+  if ((m = /^\/exportar\/([0-9a-f]+)$/.exec(caminho))) {
+    if (metodo === "DELETE") { exportacoes.cancelar(m[1]); return json({ ok: true }); }
+    const s = exportacoes.estado(m[1]);
+    return s ? json(s) : erro(404, "Exportação não encontrada.");
+  }
   if (caminho === "/rede") return json({ ativo: false });
   if (caminho === "/ping") return json({ ok: true });
   return erro(404, "Não encontrado.");
@@ -232,8 +264,19 @@ window.Local = {
   diagnosticoVozes,
   importar,
   sincronizar,
+  exportacoes,
+  /** quantas vezes mais rápido que a fala esta voz vem sendo gerada aqui (null se ainda não deu para medir) */
+  velocidade: voz => voz?.startsWith("nuvem:") ? microsoft.rtf() : voz?.startsWith("kokoro:") ? kokoro.rtf() || +localStorage.getItem("falatu_bench") || null : null,
+  /** computador compartilhado: tira daqui a biblioteca, o token, a chave da ponte, as preferências e os arquivos guardados.
+   *  Só o que é do Fala tu.: outros sites do mesmo endereço (usuario.github.io) guardam as coisas deles no mesmo lugar. */
+  async apagarTudo() {
+    await banco.limpar();
+    for (const k of Object.keys(localStorage)) if (k.startsWith("falatu")) localStorage.removeItem(k);
+    if (window.caches) for (const k of await caches.keys()) if (k.startsWith("falatu-")) await caches.delete(k);
+  },
   textoFalavel: normalizar,
   imagemPagina: (id, n) => imagemPagina(id, n, banco.lerPdf.bind(banco)),
+  caixasDaPagina: (id, n, frases) => caixasDaPagina(id, n, frases, banco.lerPdf.bind(banco)),
   vozSistema(id) {
     const uri = id.replace(/^sistema:/, "");
     return window.speechSynthesis?.getVoices().find(v => v.voiceURI === uri) || null;

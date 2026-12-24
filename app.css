@@ -150,6 +150,8 @@ input:focus, textarea:focus { border-color: var(--acento); }
 .caixa:hover { background: rgba(255, 138, 61, .10); }
 .caixa.frase { background: var(--frase); }
 .caixa.palavra { background: var(--palavra); box-shadow: 0 0 0 2px var(--palavraBorda); border-radius: 3px; }
+/* o destaque fica por cima da imagem da página: "multiplicar" mantém a letra preta, em vez de desbotada (no modo noite a página é preta) */
+html:not(.noite):not(.noite-inv) #leitura:not(.layout-texto) :is(.caixa.frase, .caixa.palavra) { mix-blend-mode: multiply; }
 
 .achado { outline: 2px solid #6bb6ff; outline-offset: 1px; }
 
@@ -682,3 +684,27 @@ button { -webkit-user-select: none; user-select: none; touch-action: manipulatio
   .pop .vel-prontas button { padding: 9px 10px; font-size: 16px; }
   .pop .vel-livre button { width: 42px; height: 42px; }
 }
+
+/* ===================================== computador (classe "pc", posta pelo lateral.js) ===================================== */
+html:not(.pc) .so-pc, html.pc .so-iphone { display: none !important; }
+html.pc nav button svg { flex: none; }
+.ajuda a { color: var(--acento2); }
+.campo-voz { display: block; font-size: 13px; color: var(--suave); margin-bottom: 12px; }
+.campo-voz select { display: block; width: 100%; margin-top: 4px; background: var(--painel); border: 1px solid var(--linha); color: var(--texto); border-radius: 9px; padding: 9px 12px; font: inherit; font-size: 15px; outline: none; }
+.campo-voz select:focus { border-color: var(--acento); }
+/* mouse: Renomear/Apagar no canto de cima do cartão, sem cobrir o nome nem o clique que abre o documento */
+@media (hover: hover) {
+  .doc .opcoes { top: 8px; right: 8px; padding: 0; gap: 4px; background: none; border: 0; box-shadow: none; }
+  .doc .opcoes button { padding: 3px 8px; font-size: 12px; border-radius: 7px; }
+}
+/* monitor pequeno ou meia janela: os ajustes de leitura e a busca descem para uma segunda linha, em vez de sair da tela */
+@media (min-width: 761px) and (max-width: 1240px) {
+  html.pc .barra { grid-template-columns: auto minmax(0, 1fr) auto; row-gap: 4px; }
+  html.pc .ferramentas { grid-column: 1 / -1; justify-content: center; }
+  html.pc .voltar-leitura { top: 160px; }
+  html.pc .conta-pagina { top: 164px; }
+}
+/* clicar numa palavra lê dali: a palavra sob o mouse mostra isso também no layout Texto */
+html.pc .layout-texto .caixa { cursor: pointer; }
+html.pc .layout-texto .caixa:hover:not(.frase):not(.palavra) { background: rgba(255, 138, 61, .14); }
+html.pc.noite .layout-texto .caixa:hover:not(.frase):not(.palavra) { background: rgba(255, 255, 255, .08); }

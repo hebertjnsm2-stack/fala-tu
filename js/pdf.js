@@ -2,7 +2,8 @@
 import * as pdfjs from "../vendor/pdfjs/pdf.min.mjs";
 import { agrupar, removerCabecalhos } from "./segmentar.js";
 
-pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdfjs/pdf.worker.min.mjs", import.meta.url).href;
+// worker do pdf.js com um remendo nosso: diz onde cada palavra começa e termina (vendor/pdfjs/remendar.mjs)
+pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdfjs/pdf.worker.letras.min.mjs", import.meta.url).href;
 const FONTES = new URL("../vendor/pdfjs/standard_fonts/", import.meta.url).href;
 
 const fechar = d => { try { (d.loadingTask || d).destroy(); } catch {} };
@@ -42,7 +43,7 @@ function palavrasDaPagina(itens, vp) {
     const [a, b, c, d, e, f] = m;
     const tam = Math.hypot(c, d) || 1, lar = Math.hypot(a, b) || 1;
     const ux = a / lar, uy = b / lar;              // direção do texto
-    const vx = -c / tam, vy = -d / tam;            // "para cima" do texto
+    const vx = c / tam, vy = d / tam;              // "para cima" do texto
     const total = it.width * (lar / (Math.hypot(it.transform[0], it.transform[1]) || 1)); // largura no espaço da página
     // linha nova? (linha de base mudou) -> bloco novo se o salto for grande
     let novaLinha = false;
@@ -62,11 +63,18 @@ function palavrasDaPagina(itens, vp) {
       }
       return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)].map(n => Math.round(n * 10) / 10);
     };
-    const n = it.str.length;
+    const n = it.str.length, escritas = [...it.str.matchAll(/\S+/g)];
+    // onde cada palavra começa e termina ao longo da linha: medida exata; se faltar (escrita da direita para a esquerda),
+    // estima dividindo a largura do trecho pelo número de letras
+    const exatas = it.dir === "ltr" && it.palavras?.length === escritas.length ? it.palavras.map(([x0, y0, x1, y1]) =>
+      [[x0, y0], [x1, y1]].map(([x, y]) => {
+        const [, , , , px, py] = pdfjs.Util.transform(vp.transform, [1, 0, 0, 1, x, y]);
+        return (px - e) * ux + (py - f) * uy;
+      })) : null;
     let primeira = true;
-    for (const mm of it.str.matchAll(/\S+/g)) {
+    for (const [k, mm] of escritas.entries()) {
       if (primeira && novaLinha && ITEM_DE_LISTA.test(mm[0])) bloco++;   // marcador de lista / alínea abre um bloco novo
-      const s = total * mm.index / n, t = total * (mm.index + mm[0].length) / n;
+      const [s, t] = exatas ? exatas[k] : [total * mm.index / n, total * (mm.index + mm[0].length) / n];
       const caixa = caixaDe(s, t);
       // pedaço colado na palavra anterior da mesma linha (o PDF cortou a palavra em vários trechos)
       const colado = primeira && mm.index === 0 && ultimo && palavras.length && !ultimo.terminouEspaco
@@ -85,17 +93,20 @@ function palavrasDaPagina(itens, vp) {
   return palavras;
 }
 
+async function lerPagina(doc, n) {
+  const pag = await doc.getPage(n);
+  const vp = pag.getViewport({ scale: 1 });
+  const palavras = palavrasDaPagina((await pag.getTextContent()).items, vp);
+  return { w: Math.round(vp.width * 10) / 10, h: Math.round(vp.height * 10) / 10, frases: agrupar(palavras) };
+}
+
 export async function extrairPdf(blob, aoProgresso) {
   const doc = await abrirPdf(new Uint8Array(await blob.arrayBuffer()));
   try {
     const paginas = [];
     for (let n = 1; n <= doc.numPages; n++) {
-      const pag = await doc.getPage(n);
-      const vp = pag.getViewport({ scale: 1 });
-      const tc = await pag.getTextContent();
-      const palavras = palavrasDaPagina(tc.items, vp);
-      paginas.push({ w: Math.round(vp.width * 10) / 10, h: Math.round(vp.height * 10) / 10, frases: agrupar(palavras) });
-      pag.cleanup();
+      paginas.push(await lerPagina(doc, n));
+      (await doc.getPage(n)).cleanup();
       if (aoProgresso && (n % 5 === 0 || n === doc.numPages)) aoProgresso(n, doc.numPages);
       if (n % 10 === 0) await new Promise(r => setTimeout(r)); // deixa a tela respirar
     }
@@ -111,11 +122,27 @@ const abertos = new Map();      // id -> Promise<PDFDocumentProxy>
 const imagens = new Map();      // "id:n" -> url
 const MAX_IMAGENS = 14;
 
+function aberto(id, lerPdf) {
+  if (!abertos.has(id)) abertos.set(id, (async () => abrirPdf(new Uint8Array(await (await lerPdf(id)).arrayBuffer())))());
+  return abertos.get(id);
+}
+
+/** PDF importado por uma versão antiga do app, que guardou as caixas das palavras tortas: relê a página e devolve as
+ *  caixas certas de cada frase (o texto das frases é o mesmo), ou null para a frase que não achar. */
+export async function caixasDaPagina(id, n, frases, lerPdf) {
+  const novas = (await lerPagina(await aberto(id, lerPdf), n + 1)).frases;
+  let k = 0;
+  return frases.map(f => {
+    const j = novas.findIndex((x, i) => i >= k && x.t === f.t);
+    if (j < 0) return null;
+    k = j + 1; return novas[j].c;
+  });
+}
+
 export async function imagemPagina(id, n, lerPdf) {
   const chave = id + ":" + n;
   if (imagens.has(chave)) { const u = imagens.get(chave); imagens.delete(chave); imagens.set(chave, u); return u; }
-  if (!abertos.has(id)) abertos.set(id, (async () => abrirPdf(new Uint8Array(await (await lerPdf(id)).arrayBuffer())))());
-  const doc = await abertos.get(id);
+  const doc = await aberto(id, lerPdf);
   const pag = await doc.getPage(n + 1);
   const vp = pag.getViewport({ scale: 2 });
   const cv = document.createElement("canvas");

@@ -72,7 +72,7 @@ class Microsoft {
 
   async gerar(texto, voz, sinal) {
     const c = this.config;
-    if (!c) throw new Error("As vozes da Microsoft ainda não foram ligadas neste iPhone: toque em “Puxar da nuvem”.");
+    if (!c) throw new Error("As vozes da Microsoft ainda não foram ligadas neste aparelho: use “Puxar da nuvem”.");
     const t0 = performance.now(), juntos = Math.max(this.ativos, 1);
     let r;
     const pedir = () => fetch(c.url.replace(/\/+$/, "") + "/falar", {

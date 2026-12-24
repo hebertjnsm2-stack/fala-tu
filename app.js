@@ -11,6 +11,8 @@ const ALMOFADA_S = 3.5;             // segundos de escuta a juntar à frente (ve
 const VELOCIDADES = [0.5, 0.6, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 3.5, 4];
 const VEL_MIN = 0.5, VEL_MAX = 4, VEL_PASSO = 0.05;   // a velocidade livre vai de 0,5x a 4x
 
+const PC = !!window.FALATU_PC;      // aberto num computador (lateral.js): mudam os textos, o clique e o que aparece no menu
+
 const pref = carregarPref();
 function carregarPref() {
   try { return Object.assign({ voz: "", vel: 1, cc: false, zoom: 1, lateralRecolhida: false }, JSON.parse(localStorage.getItem("falatu") || "{}")); }
@@ -68,6 +70,11 @@ function duploToque(el, fn) {
     if (fn(e.clientX, e.clientY)) { e.preventDefault(); getSelection()?.removeAllRanges(); }
   });
 }
+// "Ler daqui": no iPhone é o toque duplo (um toque só rola a página); no computador, um clique (arrastar para selecionar não conta)
+function lerDaqui(el, fn) {
+  if (PC) el.addEventListener("click", e => { const s = getSelection(); if (!s || s.isCollapsed) fn(e.clientX, e.clientY); });
+  else duploToque(el, fn);
+}
 function vozAtual() { return vozes.find(v => v.id === pref.voz) || vozes[0]; }
 function motorDaVoz(id) { return id.startsWith("kokoro:") ? "kokoro" : id.startsWith("nuvem:") ? "nuvem" : "xtts"; }
 
@@ -76,8 +83,8 @@ async function atualizarMotores() {
   try {
     const s = await api("/api/status");
     statusMotores = s.motores;
-    const nomes = { nuvem: "Vozes da Microsoft", sistema: "Vozes do iPhone", kokoro: "Voz natural" };
-    const txt = { pronto: "pronto", carregando: "carregando…", desligado: "aguardando", "sob demanda": "só quando usada", erro: "falhou", "sem internet": "sem internet (lendo com a voz do iPhone)" };
+    const nomes = { nuvem: "Vozes da Microsoft", sistema: PC ? "Vozes do computador" : "Vozes do iPhone", kokoro: "Voz natural" };
+    const txt = { pronto: "pronto", carregando: "carregando…", desligado: "aguardando", "sob demanda": "só quando usada", erro: "falhou", "sem internet": PC ? "sem conexão (lendo com a voz do computador)" : "sem internet (lendo com a voz do iPhone)" };
     const rapidez = k => (v => v === "pronto" && s.fila?.velocidade?.[k] ? ` · gera ${String(s.fila.velocidade[k]).replace(".", ",")}x` : "");
     $("#motores").innerHTML = Object.entries(s.motores).map(([k, v]) =>
       `<div class="m ${v}" title="${esc(s.erros[k] || "")}"><span class="ponto"></span>${nomes[k]}: ${txt[v]}${rapidez(k)(v)}</div>`).join("");
@@ -96,7 +103,8 @@ async function mostrarBiblioteca() {
   const lista = docs.filter(d => !filtro || d.titulo.toLowerCase().includes(filtro));
   const el = $("#listaDocs");
   if (!lista.length) {
-    el.innerHTML = `<div class="vazio">${docs.length ? "Nenhum documento com esse nome." : "Sua biblioteca está vazia. Envie um PDF, cole um texto ou use “Importar do computador”."}</div>`;
+    el.innerHTML = `<div class="vazio">${docs.length ? "Nenhum documento com esse nome." : PC ? "Sua biblioteca está vazia neste computador. Use “Puxar da nuvem” para trazer a sua, envie um PDF ou cole um texto."
+      : "Sua biblioteca está vazia. Envie um PDF, cole um texto ou use “Importar do computador”."}</div>`;
     return;
   }
   el.innerHTML = lista.map(d => {
@@ -209,6 +217,7 @@ document.addEventListener("click", e => {
   if (acao === "clonar") { $("#painelVozes").hidden = true; abrirClonagem(); }
   if (acao === "mp3") abrirMp3();
   if (acao === "iphone") abrirIphone();
+  if (acao === "apagar-tudo") apagarTudo();
 });
 document.addEventListener("click", e => {
   if (e.target.closest("[data-fechar]")) {
@@ -229,6 +238,7 @@ $("#btSalvarTexto").addEventListener("click", () => criarTexto(false));
 $("#btCriarEditar").addEventListener("click", () => criarTexto(true));
 
 // ---------------- leitor ----------------
+const telaBloqueada = () => document.hidden && !PC;   // no computador é só outra janela na frente: a leitura segue igual
 const SEM_PLANO = { ini: -1, ate: 0, seg: 0, gerando: false, rtf: null };
 const leitor = {
   doc: null, frases: [], idx: 0, tocando: false, esperando: false,
@@ -259,7 +269,7 @@ const leitor = {
     else if (tocarJa && this.frases.length) this.tocar();
     if (!pref.dicaDuplo && this.frases.length && !editar) {   // novidade: avisa uma vez
       pref.dicaDuplo = 1; salvarPref();
-      setTimeout(() => toast("Dica: toque duas vezes numa palavra para ler a partir dela.", false, 6000), 1200);
+      setTimeout(() => toast(PC ? "Dica: clique numa palavra para ler a partir dela." : "Dica: toque duas vezes numa palavra para ler a partir dela.", false, 6000), 1200);
     }
   },
 
@@ -343,17 +353,21 @@ const leitor = {
     img.onerror = () => pag.classList.add("sem-imagem");
     pag.prepend(img);
     const frag = document.createDocumentFragment();
+    const por = (c, [x0, y0, x1, y1]) => { c.style.cssText = `left:${x0 / p.w * 100}%;top:${y0 / p.h * 100}%;width:${(x1 - x0) / p.w * 100}%;height:${(y1 - y0) / p.h * 100}%`; };
     p.frases.forEach((f, fi) => {
-      const caixas = f.c.map(([x0, y0, x1, y1]) => {
+      const caixas = f.c.map(r => {
         const c = document.createElement("div");
-        c.className = "caixa";
-        c.style.cssText = `left:${x0 / p.w * 100}%;top:${y0 / p.h * 100}%;width:${(x1 - x0) / p.w * 100}%;height:${(y1 - y0) / p.h * 100}%`;
+        c.className = "caixa"; por(c, r);
         c.dataset.p = pi; c.dataset.f = fi;
         frag.appendChild(c); return c;
       });
       this.elFrases[this.primeiraDaPagina[pi] + fi].caixas = caixas;
     });
     pag.appendChild(frag);
+    if (this.doc.caixas !== 2) {   // PDF importado antes de 24/12/2026: o destaque estava torto; acerta ao mostrar a página
+      const els = p.frases.map((f, fi) => this.elFrases[this.primeiraDaPagina[pi] + fi].caixas);
+      Local.caixasDaPagina(this.doc.info.id, pi, p.frases).then(certas => certas.forEach((cs, fi) => cs?.forEach((r, k) => por(els[fi][k], r))), () => {});
+    }
     if (this.frases[this.idx]?.p === pi) this.destacar(false);
   },
 
@@ -596,7 +610,7 @@ const leitor = {
     const w0 = this.inicio?.i === i ? this.inicio.w : 0;   // toque duplo numa palavra: a frase começa dela
     this.inicio = null;
     if (pref.voz.startsWith("sistema:")) { this.esperando = false; this.ui(); this.falarSistema(i, ger, w0); return; }
-    if (pref.voz.startsWith("nuvem:") && Local.microsoft.semRede() && !this.buffers.has(i) && !document.hidden) { this.lerSemRede(i, ger, w0); return; }
+    if (pref.voz.startsWith("nuvem:") && Local.microsoft.semRede() && !this.buffers.has(i) && !telaBloqueada()) { this.lerSemRede(i, ger, w0); return; }
     if (document.hidden) Local.registrar(`frase ${i + 1}: ${this.buffers.has(i) ? "já baixada" : "buscando"}`);
     const faltava = !this.buffers.has(i);
     this.esperando = faltava; this.ui();
@@ -614,7 +628,7 @@ const leitor = {
       if (e.message === "cancelado") return;
       if (pref.voz.startsWith("nuvem:") && Local.microsoft.semRede()) {
         if (ger !== this.geracao || i !== this.idx || !this.tocando) return;
-        if (document.hidden) {   // tela bloqueada: a voz do iPhone não funciona assim; continua quando a tela voltar
+        if (telaBloqueada()) {   // a voz do iPhone não funciona assim; continua quando a tela voltar
           Local.registrar(`frase ${i + 1}: sem áudio (${e.message}); parou e retoma ao desbloquear`);
           this.pausar(); this._retomar = true; return;
         }
@@ -654,12 +668,12 @@ const leitor = {
   // vozes da Microsoft sem internet: lê esta frase com a voz do iPhone (a próxima tenta a Microsoft de novo depois de ~45 s)
   lerSemRede(i, ger, w0 = 0) {
     if (!this._avisouSemRede || Date.now() - this._avisouSemRede > 120000) {
-      toast("Sem internet: lendo com a voz do iPhone até a conexão voltar.", false, 5000); this._avisouSemRede = Date.now();
+      toast(PC ? "Sem conexão com as vozes da Microsoft: lendo com a voz do computador até ela voltar." : "Sem internet: lendo com a voz do iPhone até a conexão voltar.", false, 5000); this._avisouSemRede = Date.now();
     }
     this.esperando = false; this.ui(); this.falarSistema(i, ger, w0);
   },
 
-  // ---- voz do próprio iPhone (Web Speech): sem rede, sem download, destaque palavra a palavra ----
+  // ---- voz do próprio aparelho (Web Speech): sem download, destaque palavra a palavra ----
   falarSistema(i, ger, w0 = 0) {
     const f = this.frases[i]; if (!f) return;
     const todas = f.t.split(" ");
@@ -670,7 +684,7 @@ const leitor = {
     const total = pesos.reduce((a, b) => a + b, 0);
     const meu = this._falaId = (this._falaId || 0) + 1;
     const vale = () => meu === this._falaId && ger === this.geracao && this.tocando;
-    const u = new SpeechSynthesisUtterance(falado);
+    const u = this._fala = new SpeechSynthesisUtterance(falado);   // guardada: o Chrome às vezes perde o "onend" de uma fala que ninguém segura
     const v = Local.vozSistema(pref.voz.startsWith("sistema:") ? pref.voz : (vozes.find(x => x.motor === "sistema")?.id || ""));
     u.lang = v?.lang || "pt-BR"; if (v) u.voice = v;
     u.rate = Math.min(Math.max(pref.vel, 0.5), 3);
@@ -685,7 +699,7 @@ const leitor = {
     u.onend = () => { if (vale()) this.aoTerminar(); };
     u.onerror = e => {
       if (meu !== this._falaId || e.error === "canceled" || e.error === "interrupted") return;
-      toast("O iPhone não conseguiu falar esta frase" + (e.error ? ` (${e.error})` : "") + ".", true); this.pausar();
+      toast((PC ? "O navegador" : "O iPhone") + " não conseguiu falar esta frase" + (e.error ? ` (${e.error})` : "") + ".", true); this.pausar();
     };
     this.travarTela();
     this.palavra(w0);
@@ -902,8 +916,8 @@ function criarControleDeTexto(L) {
 
     montarEventos() {
       const el = $("#editorTexto");
-      // modo leitura: toque duplo (ou clique duplo) numa palavra lê a partir dela; um toque só não faz nada (rolar)
-      duploToque(el, (x, y) => {
+      // modo leitura: toque duplo (computador: clique) numa palavra lê a partir dela
+      lerDaqui(el, (x, y) => {
         if (this.editando || !L.ehTexto) return false;
         const pos = this.ed.posDe(x, y); if (pos == null || !L.frases.length) return false;
         const i = this.fraseEm(pos), f = L.frases[i]; if (!f) return false;
@@ -1135,9 +1149,9 @@ $("#btPlay").addEventListener("click", () => leitor.alternar());
 $("#btAnterior").addEventListener("click", () => leitor.passo(-1));
 $("#btProxima").addEventListener("click", () => leitor.passo(1));
 $("#btVoltarBib").addEventListener("click", mostrarBiblioteca);
-// PDF: toque duplo (ou clique duplo) numa palavra lê a partir dela; um toque só não faz nada (para rolar à vontade)
-duploToque($("#leitura"), (x, y) => {
-  const t = caixaPerto(x, y); if (!t) return false;
+// PDF: toque duplo (computador: clique) numa palavra lê a partir dela
+lerDaqui($("#leitura"), (x, y) => {
+  const t = PC ? document.elementFromPoint(x, y)?.closest(".caixa") : caixaPerto(x, y); if (!t) return false;
   const i = leitor.frasePorEl(t); if (i < 0) return false;
   const w = leitor.elDe(i)?.caixas?.indexOf(t) ?? 0;
   leitor.irPara(i, true, Math.max(w, 0));
@@ -1250,7 +1264,7 @@ function aplicarNoite() {
   $("meta[name=theme-color]")?.setAttribute("content", noite ? (inv ? "#ffffff" : "#000000") : "#16171b");
   const bt = $("#btNoite");
   bt.classList.toggle("ligado", noite);
-  bt.title = { auto: "Modo noite: automático (liga com a inversão de cores do iPhone)", sim: "Modo noite: ligado", nao: "Modo noite: desligado" }[modo];
+  bt.title = PC ? (noite ? "Modo noite ligado (clique para desligar)" : "Modo noite: só preto, cinza e texto branco") : { auto: "Modo noite: automático (liga com a inversão de cores do iPhone)", sim: "Modo noite: ligado", nao: "Modo noite: desligado" }[modo];
   $("#rotNoite").innerHTML = `Modo noite <b>${{ auto: "Automático", sim: "Ligado", nao: "Desligado" }[modo]}</b>`;
 }
 INVERTIDO.addEventListener?.("change", aplicarNoite);
@@ -1263,7 +1277,7 @@ function modoFoco(ligar) {
 }
 $("#btFoco").addEventListener("click", () => {
   modoFoco(true);
-  if (!pref.dicaFoco) { pref.dicaFoco = 1; salvarPref(); toast("Para mostrar os controles de novo, toque na setinha do canto de cima.", false, 5000); }
+  if (!pref.dicaFoco) { pref.dicaFoco = 1; salvarPref(); toast(PC ? "Para mostrar os controles de novo: a setinha no canto de cima, Esc ou a tecla F." : "Para mostrar os controles de novo, toque na setinha do canto de cima.", false, 5000); }
 });
 $("#btMostrarBarra").addEventListener("click", () => modoFoco(false));
 $("#btFocoTopo").addEventListener("click", () => $("#btFoco").click());
@@ -1284,6 +1298,7 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") { alternarFo
 document.addEventListener("keydown", e => { if (e.key === "Escape" && document.documentElement.classList.contains("foco")) modoFoco(false); });
 
 $("#btNoite").addEventListener("click", () => {
+  if (PC) { pref.noite = $("#btNoite").classList.contains("ligado") ? "nao" : "sim"; salvarPref(); aplicarNoite(); return; }   // liga/desliga
   pref.noite = { auto: "sim", sim: "nao", nao: "auto" }[pref.noite || "auto"]; salvarPref(); aplicarNoite();
   toast({ auto: "Modo noite automático: liga sozinho quando a inversão de cores do iPhone estiver ligada.", sim: "Modo noite ligado: só preto, cinza e texto branco.", nao: "Modo noite desligado." }[pref.noite], false, 4000);
 });
@@ -1380,6 +1395,7 @@ document.addEventListener("keydown", e => {
   if (e.code === "Space") { e.preventDefault(); leitor.alternar(); }
   if (e.key === "ArrowRight") leitor.passo(1);
   if (e.key === "ArrowLeft") leitor.passo(-1);
+  if (e.key.toLowerCase() === "f" && !e.ctrlKey && !e.metaKey && !e.altKey) modoFoco(!document.documentElement.classList.contains("foco"));
 });
 document.addEventListener("keyup", e => {
   if (e.code === "Space" && e.target.matches("button") && !$("#telaLeitor").hidden && !document.querySelector("dialog[open]"))
@@ -1408,7 +1424,7 @@ async function carregarVozes() {
   $("#nomeVoz").textContent = v ? v.nome.replace(/^Microsoft\s+/, "").replace(/\s+-\s+.*$/, "") : "Voz";
   $("#btVoz").title = v ? `Voz: ${v.nome}` : "Voz";
   mostrarDiagVozes();
-  const grupos = [["nuvem", "Vozes da Microsoft (mais naturais, precisam de internet)"], ["sistema", "Vozes do iPhone (instantâneas)"], ["kokoro", "Vozes naturais (mais bonitas, mais pesadas)"], ["clonada", "Suas vozes clonadas"], ["xtts", "Outras vozes"]];
+  const grupos = [["nuvem", "Vozes da Microsoft (mais naturais, precisam de internet)"], ["sistema", PC ? "Vozes deste computador (instantâneas)" : "Vozes do iPhone (instantâneas)"], ["kokoro", "Vozes naturais (mais bonitas, mais pesadas)"], ["clonada", "Suas vozes clonadas"], ["xtts", "Outras vozes"]];
   $("#listaVozes").innerHTML = grupos.map(([g, titulo]) => {
     const lista = vozes.filter(x => g === "clonada" ? x.tipo === "clonada" : x.tipo === "pronta" && x.motor === g);
     if (!lista.length) return "";
@@ -1426,6 +1442,11 @@ $("#btVoz").addEventListener("click", () => { $("#painelVozes").hidden = !$("#pa
 // ---- o que o iPhone liberou, e teste de velocidade da voz natural ----
 function mostrarDiagVozes() {
   const d = Local.diagnosticoVozes();
+  if (PC) {
+    $("#diagVozes").innerHTML = d.pt.some(v => v.qualidade === "natural") ? ""
+      : `<p>${d.pt.length ? "" : "Este navegador não tem voz em português. "}Abrindo o Fala tu. no <b>Microsoft Edge</b>, aparecem aqui também as vozes naturais da Microsoft, mesmo sem “Puxar da nuvem”.</p>`;
+    return;
+  }
   const linhas = d.pt.map(v => `<li><b>${esc(v.nome)}</b> · ${esc(v.idioma)} · ${{ premium: "alta qualidade", aprimorada: "alta qualidade", padrao: "padrão", robotica: "robótica" }[v.qualidade]}<br><span class="uri">${esc(v.uri)}</span></li>`).join("");
   const resumo = !d.suportado ? "Este navegador não tem voz do sistema. Use a Voz natural abaixo."
     : d.pt.length ? `O iPhone liberou <b>${d.pt.length}</b> voz(es) em português para o navegador (de ${d.total} no total).`
@@ -1477,7 +1498,7 @@ async function testarVozNatural() {
     const x = rtf.toFixed(1).replace(".", ",");
     out.innerHTML = rtf >= 1.5 ? `✅ A voz natural gera <b>${x}×</b> mais rápido que a fala (${K.threads} thread${K.threads > 1 ? "s" : ""}). Pode usar sem travar.`
       : rtf >= 1 ? `🟡 Gera <b>${x}×</b> a fala. Funciona, mas pode haver pequenas pausas entre frases (melhor em velocidade 1x).`
-      : `🔴 Gera só <b>${x}×</b> a fala: vai travar entre as frases neste aparelho. Prefira as vozes do iPhone.`;
+      : `🔴 Gera só <b>${x}×</b> a fala: vai travar entre as frases neste aparelho. Prefira as vozes ${PC ? "da Microsoft" : "do iPhone"}.`;
   } catch (e) { out.textContent = "Não consegui testar: " + e.message; }
   bt.disabled = false;
 }
@@ -1617,10 +1638,16 @@ $("#btClonar").addEventListener("click", async () => {
 
 // ---------------- MP3 ----------------
 let jobMp3 = null;
-function abrirMp3() {
+async function abrirMp3() {
+  if (jobMp3) { $("#dlgMp3").showModal(); return; }   // ainda gerando: volta para o andamento
   if (!leitor.doc) { toast("Abra um documento primeiro (Biblioteca), depois clique em Baixar MP3.", true, 5000); return; }
+  if (!vozes.length) await carregarVozes();   // clicou logo ao abrir: a lista de vozes ainda não chegou
+  const gravaveis = vozes.filter(v => !Local.exportacoes.impedimento(v.id));
+  $("#mp3Voz").innerHTML = gravaveis.map(v => `<option value="${esc(v.id)}">${esc(v.nome)} (${v.motor === "nuvem" ? "Microsoft" : "voz natural"})</option>`).join("");
+  $("#mp3Voz").value = (gravaveis.find(v => v.id === pref.voz) || gravaveis[0]).id;
+  $("#mp3Voz").disabled = false;
   const n = leitor.doc.paginas.length, pag = leitor.frases[leitor.idx]?.p ?? 0;
-  $("#mp3Doc").textContent = `${leitor.doc.info.titulo} · voz: ${vozAtual()?.nome}`;
+  $("#mp3Doc").textContent = leitor.doc.info.titulo;
   const pdf = leitor.doc.tipo === "pdf";
   $(".linha", $("#dlgMp3")).hidden = !pdf;  // texto colado: exporta tudo
   $("#mp3De").max = $("#mp3Ate").max = n;
@@ -1632,17 +1659,17 @@ function estimarMp3() {
   const de = +$("#mp3De").value - 1, ate = +$("#mp3Ate").value - 1;
   const chars = leitor.frases.filter(f => f.p >= de && f.p <= ate).reduce((a, f) => a + f.t.length, 0);
   const dur = chars / CHARS_POR_SEG;
-  const fator = motorDaVoz(pref.voz) === "xtts" ? 1.1 : 0.3;
-  $("#mp3Estimativa").textContent = `Áudio de ~${fmtTempo(dur)}. Gerar leva ~${fmtTempo(dur * fator)} (o que já foi ouvido sai na hora).`;
+  const vezes = Local.velocidade($("#mp3Voz").value);   // medida neste computador; antes da 1ª leitura ainda não se sabe
+  $("#mp3Estimativa").textContent = `Áudio de ~${fmtTempo(dur)}.` + (vezes ? ` Gerar leva ~${fmtTempo(dur / vezes)}.` : "");
 }
-$("#mp3De").addEventListener("input", estimarMp3); $("#mp3Ate").addEventListener("input", estimarMp3);
+for (const c of ["#mp3De", "#mp3Ate", "#mp3Voz"]) $(c).addEventListener("input", estimarMp3);
 $("#btMp3").addEventListener("click", async () => {
   leitor.pausar();
   const de = +$("#mp3De").value, ate = +$("#mp3Ate").value;
   if (!de || !ate || ate < de) { toast("Confira as páginas: a final tem que ser igual ou depois da inicial.", true); return; }
   try {
-    const r = await jsonPost("/api/exportar", { doc: leitor.doc.info.id, voz: pref.voz, de, ate });
-    jobMp3 = r.job; $("#btMp3").disabled = true; $("#btMp3").textContent = "Gerando…"; $("#mp3Prog").hidden = false;
+    const r = await jsonPost("/api/exportar", { doc: leitor.doc.info.id, voz: $("#mp3Voz").value, de, ate });
+    jobMp3 = r.job; $("#btMp3").disabled = $("#mp3Voz").disabled = true; $("#btMp3").textContent = "Gerando…"; $("#mp3Prog").hidden = false;
     acompanharMp3(r.job);
   } catch (e) { toast(e.message, true); }
 });
@@ -1651,22 +1678,37 @@ async function acompanharMp3(job) {
   let s;
   try { s = await api(`/api/exportar/${job}`); }
   catch (e) {
-    $("#mp3Status").textContent = "Perdi o contato com o motor de voz. Feche e abra o Fala tu. de novo.";
-    $("#btMp3").disabled = false; $("#btMp3").textContent = "Gerar MP3"; jobMp3 = null; return;
+    $("#mp3Status").textContent = e.message;
+    $("#btMp3").disabled = $("#mp3Voz").disabled = false; $("#btMp3").textContent = "Gerar MP3"; jobMp3 = null; return;
   }
   $("#mp3Prog div").style.width = (s.feitas / s.total * 100) + "%";
-  $("#mp3Status").textContent = s.erro ? s.erro : s.pronto ? `Pronto! “${s.nome}” foi salvo na sua pasta Downloads.` : `Gerando frase ${s.feitas} de ${s.total}… (pode continuar usando o computador)`;
+  $("#mp3Status").textContent = s.erro ? s.erro : s.pronto ? `Pronto! “${s.nome}” (${fmtTempo(s.seg)}) foi para a pasta Downloads.` + (s.semFala ? ` ${s.semFala} trecho(s) só com símbolos ficaram de fora.` : "")
+    : s.msg || `Gerando: ${s.feitas} de ${s.total} frases… Pode usar outras janelas, mas deixe esta aba aberta.`;
   if (s.pronto) {
-    const a = document.createElement("a"); a.href = `/api/exportar/${job}/arquivo`; a.download = s.nome; a.click();
+    const a = document.createElement("a"), url = URL.createObjectURL(Local.exportacoes.arquivo(job));
+    a.href = url; a.download = s.nome; a.click(); setTimeout(() => URL.revokeObjectURL(url), 60000);
     $("#btMp3").textContent = "Baixado"; jobMp3 = null; return;
   }
-  if (s.erro) { $("#btMp3").disabled = false; $("#btMp3").textContent = "Gerar MP3"; jobMp3 = null; return; }
-  setTimeout(() => acompanharMp3(job), 1500);
+  if (s.erro) { $("#btMp3").disabled = $("#mp3Voz").disabled = false; $("#btMp3").textContent = "Gerar MP3"; jobMp3 = null; return; }
+  setTimeout(() => acompanharMp3(job), 500);
 }
+window.addEventListener("beforeunload", e => { if (jobMp3) { e.preventDefault(); e.returnValue = ""; } });   // fechar a aba perderia o MP3
 $("#btMp3Fechar").addEventListener("click", () => {
   if (jobMp3) { api(`/api/exportar/${jobMp3}`, { method: "DELETE" }); jobMp3 = null; toast("Geração do MP3 cancelada."); }
   $("#dlgMp3").close();
 });
+
+// ---------------- computador de uso compartilhado: não deixar nada para trás ----------------
+async function apagarTudo() {
+  const soAqui = (await api("/api/biblioteca")).filter(d => !d.h || (d.rev || 1) > 1).length;   // sem a marca de quem veio da nuvem, ou editado aqui
+  if (!confirm("Apagar deste computador a biblioteca, o token do GitHub e as preferências do Fala tu.?"
+    + (soAqui ? `\n\nATENÇÃO: ${soAqui} documento(s) criado(s) ou editado(s) aqui não estão na nuvem e serão perdidos.` : "")
+    + "\n\nNada muda no iPhone, no computador de casa nem na nuvem.")) return;
+  leitor.parar();
+  if (jobMp3) { Local.exportacoes.cancelar(jobMp3); jobMp3 = null; }
+  try { await Local.apagarTudo(); } catch (e) { toast("Não consegui apagar: " + e.message, true, 8000); return; }
+  location.reload();
+}
 
 // ---------------- acesso pelo iPhone ----------------
 const NO_COMPUTADOR = ["127.0.0.1", "localhost"].includes(location.hostname);

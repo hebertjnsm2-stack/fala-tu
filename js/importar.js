@@ -17,7 +17,7 @@ export async function adicionarDoc(d, obterPdf, aviso, prefixo) {
     const frase = nf ? Math.min(nf - 1, Math.round((d.fracao || 0) * nf)) : 0;
     const info = { ...info0, paginas: r.paginas.length, frases: r.paginas.reduce((s, p) => s + p.frases.length, 0), pos: { pagina, frase }, h: d.h, tituloOrigem: info0.titulo };
     await banco.gravarPdf(info.id, blob);
-    await banco.gravarDoc(info.id, { info, estrutura: { tipo: "pdf", paginas: r.paginas } });
+    await banco.gravarDoc(info.id, { info, estrutura: { tipo: "pdf", paginas: r.paginas, caixas: 2 } });
   } else {
     const est = montarEstrutura(d.texto, 1);
     const o = d.o || 0, [pagina, frase] = posPorOffset(est.paginas, o);

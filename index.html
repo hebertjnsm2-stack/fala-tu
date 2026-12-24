@@ -26,10 +26,11 @@
     <button data-acao="importar"><svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg>Importar do computador</button>
     <button data-acao="nuvem"><svg viewBox="0 0 24 24"><path d="M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 9.5 4.3 4.3 0 0 1 17.5 18H7z"/></svg>Puxar da nuvem</button>
     <button data-acao="biblioteca"><svg viewBox="0 0 24 24"><path d="M5 4v16M10 4v16M15 5l4 15"/></svg>Biblioteca</button>
-    <div class="secao" hidden>Recursos</div>
+    <div class="secao so-pc">Recursos</div>
     <button data-acao="clonar" hidden><svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Clonar voz</button>
-    <button data-acao="mp3" hidden><svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg>Baixar MP3</button>
+    <button data-acao="mp3" class="so-pc"><svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg>Baixar MP3</button>
     <button data-acao="iphone" id="btIphone" hidden><svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg>Usar no iPhone</button>
+    <button data-acao="apagar-tudo" class="so-pc" title="Para computador compartilhado: tira daqui a biblioteca, o token e as preferências"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg>Apagar tudo deste computador</button>
   </nav>
   <div id="motores" class="motores"></div>
   <input type="file" id="arquivoPdf" accept="application/pdf" hidden>
@@ -63,7 +64,7 @@
       <button data-acao="texto"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg>Colar texto</button>
       <button data-acao="importar"><svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg>Importar arquivo do PC</button>
     </div>
-    <div id="soltar" class="soltar">No computador, você também pode soltar um PDF aqui.</div>
+    <div id="soltar" class="soltar">Solte um PDF aqui, ou use <b>Enviar PDF</b> / <b>Colar texto</b></div>
     <div id="listaDocs" class="docs"></div>
   </section>
 
@@ -145,14 +146,15 @@
   <p class="ajuda">Traz seus PDFs e textos de um repositório do GitHub, sem precisar do computador ligado. O repositório pode ser <b>privado</b>: o token abaixo só permite <b>ler</b> esse repositório e fica guardado só neste aparelho.</p>
   <input id="nuvemRepo" placeholder="Repositório (ex.: usuario/fala-tu-biblioteca)" autocapitalize="off" autocorrect="off" spellcheck="false">
   <input id="nuvemToken" type="password" placeholder="Token de leitura (github_pat_...)" autocapitalize="off" autocorrect="off" spellcheck="false">
-  <p class="ajuda"><b>Como criar o token (1 minuto, pelo Safari do iPhone):</b></p>
+  <p class="ajuda"><b>Como criar o token (1 minuto<span class="so-iphone">, pelo Safari do iPhone</span>):</b></p>
   <ol class="ajuda">
-    <li>Abra <b>github.com/settings/personal-access-tokens/new</b> e entre na sua conta.</li>
+    <li>Abra <b class="so-iphone">github.com/settings/personal-access-tokens/new</b><a class="so-pc" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">github.com/settings/personal-access-tokens/new</a> e entre na sua conta.</li>
     <li>Nome: <b>Fala tu</b>. Validade: a que preferir.</li>
     <li>Em <b>Repository access</b> escolha <b>Only select repositories</b> e marque só o repositório da biblioteca.</li>
     <li>Em <b>Permissions → Repository → Contents</b> escolha <b>Read-only</b>.</li>
-    <li>Toque em <b>Generate token</b>, copie o código e cole aqui.</li>
+    <li><span class="so-iphone">Toque</span><span class="so-pc">Clique</span> em <b>Generate token</b>, copie o código e cole aqui.</li>
   </ol>
+  <p class="ajuda so-pc">Mais gente usa este computador? Ao terminar, clique em <b>Apagar tudo deste computador</b>, no menu: a biblioteca e o token saem daqui.</p>
   <div class="acoes"><button class="bt-sec" data-fechar>Fechar</button><button class="bt" id="btNuvem">Puxar agora</button></div>
 </dialog>
 
@@ -188,6 +190,7 @@
 <dialog id="dlgMp3">
   <h2>Baixar MP3</h2>
   <p class="ajuda" id="mp3Doc"></p>
+  <label class="campo-voz">Voz <select id="mp3Voz"></select></label>
   <div class="linha"><label>Da página <input type="number" id="mp3De" min="1" value="1"></label><label>até <input type="number" id="mp3Ate" min="1" value="1"></label></div>
   <p class="ajuda" id="mp3Estimativa"></p>
   <div id="mp3Prog" class="prog-mp3" hidden><div></div></div>

@@ -41,6 +41,14 @@ export const banco = {
   },
   async gravarPdf(id, blob) { return tx("pdfs", "readwrite", l => { l.put(blob, id); }); },
   async lerPdf(id) { return tx("pdfs", "readonly", l => req(l.get(id))); },
+  async limpar() {
+    const db = await abrir();
+    return new Promise((ok, erro) => {
+      const t = db.transaction(["docs", "pdfs"], "readwrite");
+      t.objectStore("docs").clear(); t.objectStore("pdfs").clear();
+      t.oncomplete = () => ok(); t.onerror = () => erro(t.error);
+    });
+  },
   async remover(id) {
     const db = await abrir();
     return new Promise((ok, erro) => {

@@ -1,12 +1,21 @@
-# Fala tu. (versão iPhone, sem computador)
+# Fala tu. (versão web: iPhone e qualquer computador)
 
-Leitor de PDF/texto com voz que roda **inteiro no navegador do iPhone**. Hospedado de graça no GitHub Pages;
-a biblioteca, os PDFs e o ponto onde você parou ficam **só no aparelho** (IndexedDB). Não tem servidor.
+Leitor de PDF/texto com voz que roda **inteiro no navegador**, do iPhone ou de qualquer computador. Hospedado de graça
+no GitHub Pages; a biblioteca, os PDFs e o ponto onde você parou ficam **só no aparelho** (IndexedDB). Não tem servidor.
 
 ## Instalar no iPhone
 1. Abra o endereço do site no **Safari**.
 2. Botão Compartilhar → **Adicionar à Tela de Início**. Abra sempre por esse ícone.
 3. Envie um PDF (ou cole um texto) e toque em play.
+
+## Usar em outro computador (ex.: trabalho)
+1. Abra o mesmo endereço no Edge ou no Chrome e adicione aos favoritos.
+2. **Puxar da nuvem**, com o token de leitura do GitHub: vêm os documentos e as vozes da Microsoft.
+3. Computador compartilhado: ao terminar, **Apagar tudo deste computador** (menu). O que foi criado ou editado só ali se perde.
+
+A página percebe sozinha que está num computador (`window.FALATU_PC` e a classe `pc`, em `lateral.js`). Muda: um clique
+numa palavra lê dali (no iPhone é toque duplo), tecla F para o modo foco, **Baixar MP3** no menu e textos sem "iPhone".
+Só no Fala tu. do Windows: clonar voz e as vozes expressivas (XTTS), que dependem da placa de vídeo.
 
 ## Vozes
 - **Vozes da Microsoft** (Francisca, Antônio, Ava, Emma, Andrew, Brian): as mais naturais, com o destaque
@@ -19,13 +28,16 @@ a biblioteca, os PDFs e o ponto onde você parou ficam **só no aparelho** (Inde
   O painel de vozes mostra exatamente o que o aparelho liberou. O app mantém a tela acesa enquanto lê (o iOS
   interrompe a voz do sistema com a tela bloqueada).
 - **Voz natural (Kokoro, experimental)**: baixa ~92 MB uma vez e depois funciona offline. Em aparelhos lentos pode
-  gerar mais devagar do que a fala.
+  gerar mais devagar do que a fala. No computador usa vários núcleos a partir da segunda abertura (cabeçalhos COOP/COEP
+  postos pelo `sw.js`, porque o GitHub Pages não deixa configurar).
+- **Vozes do computador**: no Edge aparecem também as naturais da Microsoft, sem ponte; no Chrome, as instaladas no Windows.
 
 ## Estrutura
 - `js/local.js` — o "servidor" dentro do navegador (mesmas rotas `/api/...` do Fala tu. do Windows)
-- `js/pdf.js` — leitura do PDF (pdf.js); `js/segmentar.js` — frases; `js/normalizar.js`, `js/extenso.js`, `js/g2p.js` — texto falável e fonemas (portados do Python, paridade 100%)
+- `js/pdf.js` — leitura do PDF (pdf.js 6.5.438; o worker leva um remendo que dá a posição exata de cada palavra: ao atualizar o pdf.js, rode `node vendor/pdfjs/remendar.mjs <pdf.worker.min.mjs original>`); `js/segmentar.js` — frases; `js/normalizar.js`, `js/extenso.js`, `js/g2p.js` — texto falável e fonemas (portados do Python, paridade 100%)
 - `js/kokoro*.js` — voz natural (ONNX Runtime Web em worker); `js/microsoft.js` — vozes da Microsoft pela ponte; `sw.js` — uso offline
+- `js/exportar.js` — Baixar MP3 no navegador: emenda os MP3 da Microsoft sem recomprimir; a voz natural passa pelo LAME (`vendor/lame`)
 - `teste/paridade.mjs` — compara o JS com o Python do Fala tu. (precisa da pasta do projeto original)
 
 ## Licenças
-Kokoro-82M (Apache-2.0), pdf.js (Apache-2.0), ONNX Runtime Web (MIT).
+Kokoro-82M (Apache-2.0), pdf.js (Apache-2.0), ONNX Runtime Web (MIT), wasm-media-encoders (MIT) com o LAME (LGPL).
