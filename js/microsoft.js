@@ -55,6 +55,15 @@ export function temposPalavras(texto, marcas) {
   return out;
 }
 
+// frase só de emoji ou ícone: nada a falar, dois décimos de segundo de silêncio e a leitura segue
+function silencio() {
+  const n = 4800, b = new ArrayBuffer(44 + n * 2), d = new DataView(b);   // WAV de 24 kHz, 16 bits, mono
+  [..."RIFF    WAVEfmt "].forEach((c, i) => d.setUint8(i, c.charCodeAt(0))); [..."data"].forEach((c, i) => d.setUint8(36 + i, c.charCodeAt(0)));
+  d.setUint32(4, 36 + n * 2, true); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true);
+  d.setUint32(24, 24000, true); d.setUint32(28, 48000, true); d.setUint16(32, 2, true); d.setUint16(34, 16, true); d.setUint32(40, n * 2, true);
+  return { blob: new Blob([b], { type: "audio/wav" }), tempos: null, seg: n / 24000, fim: null };
+}
+
 class Microsoft {
   constructor() {
     this.cache = new Map();         // chave -> {blob, tempos, seg}
@@ -73,11 +82,13 @@ class Microsoft {
   async gerar(texto, voz, sinal) {
     const c = this.config;
     if (!c) throw new Error("As vozes da Microsoft ainda não foram ligadas neste aparelho: use “Puxar da nuvem”.");
+    const falado = normalizar(texto);
+    if (!falado) return silencio();
     const t0 = performance.now(), juntos = Math.max(this.ativos, 1);
     let r;
     const pedir = () => fetch(c.url.replace(/\/+$/, "") + "/falar", {
       method: "POST", headers: { "Content-Type": "application/json", "X-Chave": c.chave },
-      body: JSON.stringify({ texto: normalizar(texto) || texto, voz: voz.split(":")[1] }), signal: sinal,
+      body: JSON.stringify({ texto: falado, voz: voz.split(":")[1] }), signal: sinal,
     });
     try {
       try { r = await pedir(); }

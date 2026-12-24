@@ -64,7 +64,22 @@ const MATEMATICOS = rx(String.raw`[\u{1D400}-\u{1D7FF}]`, "g");
 const MARCA_DAGUA = rx(String.raw`==\w{4,}==`, "g");
 const URL = rx(String.raw`(?:https?://|www\.)\S+`, "gi");
 const EMAIL = rx(String.raw`\b[\w.+-]+@[\w-]+\.[\w.]+\b`, "g");
-const MARCADORES = rx("[•●▪■□◆◇➢➤➔►▶✓✔✗❖◦‣∙]", "g");
+const BOLINHAS = "•●▪■□◆◇➢➤➔►▶✓✔✗❖◦‣∙";
+const MARCADORES = rx(`[${BOLINHAS}]`, "g");
+// Emojis e ícones não são lidos: saem do texto falado como se não estivessem ali (nem o nome, nem uma pausa).
+// Mesma lista de fala-tu/normalizar.py. Ficam de fora os que são texto ou têm leitura própria: → ⇒ ↔ ⇔, ① ❶, © ® ™, ♯ ♭.
+const TECLAS = rx(String.raw`[0-9#*]\uFE0F?\u20E3`, "g");         // 1️⃣ #️⃣
+const COM_COR = rx(String.raw`[^\s\w#*]\uFE0F`, "g");              // símbolo comum em versão emoji: ©️ ↔️ ✔️
+const ICONES = rx(String.raw`(?:(?![${BOLINHAS}])[` +
+  String.raw`\u203B\u203C\u2049\u20DD-\u20E0\u20E2-\u20E4\u2139` +                              // ※ ‼ ⁉ ℹ
+  String.raw`\u2190\u2191\u2193\u2195-\u21D1\u21D3\u21D5-\u21FF\u2934\u2935` +                  // setas
+  String.raw`\u231A\u231B\u2328\u2388\u23CE\u23CF\u23E9-\u23FA\u24C2\u24D8` +                    // relógio, teclado, play...
+  String.raw`\u2500-\u266C\u2670-\u2775\u2794-\u27BF\u2B00-\u2BFF\u3030\u303D\u3297\u3299` +  // formas, símbolos, estrelas
+  String.raw`\uE000-\uF8FF\uFFFC\uFFFD\u{F0000}-\u{10FFFD}` +                                     // fontes de ícones (sem letra definida)
+  String.raw`\u{1F000}-\u{1FAFF}\u{E0020}-\u{E007F}` +                                           // emojis e bandeiras
+  String.raw`](?:\u200D[^\s\w]|[\u200D\uFE0E\uFE0F])*)+`, "g");                                    // e o que vem grudado neles
+const INVISIVEIS = rx(String.raw`[\u200D\uFE0E\uFE0F]`, "g");
+const semIcones = t => t.replace(TECLAS, " ").replace(COM_COR, " ").replace(ICONES, " ").replace(INVISIVEIS, "");
 const OPERADORES = [["=", " igual a "], ["+", " mais "], ["−", " menos "], ["×", " vezes "], ["÷", " dividido por "],
   ["≠", " diferente de "], ["≤", " menor ou igual a "], ["≥", " maior ou igual a "], ["≈", " aproximadamente "],
   ["→", ", "], ["⇒", ", então "], ["↔", " equivale a "]];
@@ -145,6 +160,7 @@ export function normalizar(texto) {
   t = t.replace(MARCA_DAGUA, " ");
   t = t.replace(URL, " link ");
   t = t.replace(EMAIL, " e-mail ");
+  t = semIcones(t);
   t = t.replace(MARCADORES, ", ");
   t = strip(t.replace(R_ESPACOS, " "));
   // palavra quebrada no fim da linha do PDF: "ocorrên- cia" -> "ocorrência"
@@ -211,10 +227,11 @@ export function normalizar(texto) {
   return strip(t);
 }
 
-// Quanto cada palavra (separada por espaço) dura falada, aproximado pelo tamanho normalizado.
+// Quanto cada palavra (separada por espaço) dura falada, aproximado pelo tamanho normalizado. Emoji sozinho: quase nada.
 export function pesosPalavras(texto) {
   return texto.split(" ").map(w => {
     let n;
+    if (w && !semIcones(w).trim()) return 0.01;
     try { n = normalizar(w); } catch { n = w; }
     return Math.max(tamanho(n), 1) + 1;
   });

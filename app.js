@@ -679,11 +679,12 @@ const leitor = {
     const todas = f.t.split(" ");
     w0 = Math.min(Math.max(w0, 0), todas.length - 1);   // toque duplo numa palavra: fala dela em diante
     const resto = todas.slice(w0).join(" ");
-    const falado = Local.textoFalavel(resto) || resto;
-    const palavras = todas.slice(w0), pesos = palavras.map(p => p.length + 1);
+    const falado = Local.textoFalavel(resto);
+    const palavras = todas.slice(w0), pesos = Local.pesosPalavras(resto).map(p => p < 1 ? 0 : p);   // emoji: peso 0, o destaque passa direto
     const total = pesos.reduce((a, b) => a + b, 0);
     const meu = this._falaId = (this._falaId || 0) + 1;
     const vale = () => meu === this._falaId && ger === this.geracao && this.tocando;
+    if (!falado) { setTimeout(() => { if (vale()) this.aoTerminar(); }, 0); return; }   // frase só de emoji ou ícone: segue para a próxima
     const u = this._fala = new SpeechSynthesisUtterance(falado);   // guardada: o Chrome às vezes perde o "onend" de uma fala que ninguém segura
     const v = Local.vozSistema(pref.voz.startsWith("sistema:") ? pref.voz : (vozes.find(x => x.motor === "sistema")?.id || ""));
     u.lang = v?.lang || "pt-BR"; if (v) u.voice = v;
@@ -702,7 +703,7 @@ const leitor = {
       toast((PC ? "O navegador" : "O iPhone") + " não conseguiu falar esta frase" + (e.error ? ` (${e.error})` : "") + ".", true); this.pausar();
     };
     this.travarTela();
-    this.palavra(w0);
+    this.palavra(w0 + Math.max(pesos.findIndex(p => p), 0));
     speechSynthesis.cancel();
     setTimeout(() => { if (vale()) speechSynthesis.speak(u); }, 60);   // o iOS às vezes engole um speak() logo após cancel()
     this.salvarPosicao();

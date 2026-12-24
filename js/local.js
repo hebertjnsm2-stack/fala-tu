@@ -5,7 +5,7 @@ import { agrupar, montarEstrutura, posPorOffset } from "./segmentar.js";
 import { extrairPdf, imagemPagina, caixasDaPagina, esquecerPdf } from "./pdf.js";
 import { kokoro, VOZES_NATURAIS } from "./kokoro.js";
 import { microsoft, VOZES_MICROSOFT, registrar, lerRegistro, limparRegistro } from "./microsoft.js";
-import { normalizar } from "./normalizar.js";
+import { normalizar, pesosPalavras } from "./normalizar.js";
 import { importar } from "./importar.js";
 import { sincronizar } from "./nuvem.js";
 import { exportacoes } from "./exportar.js";
@@ -275,6 +275,7 @@ window.Local = {
     if (window.caches) for (const k of await caches.keys()) if (k.startsWith("falatu-")) await caches.delete(k);
   },
   textoFalavel: normalizar,
+  pesosPalavras,
   imagemPagina: (id, n) => imagemPagina(id, n, banco.lerPdf.bind(banco)),
   caixasDaPagina: (id, n, frases) => caixasDaPagina(id, n, frases, banco.lerPdf.bind(banco)),
   vozSistema(id) {

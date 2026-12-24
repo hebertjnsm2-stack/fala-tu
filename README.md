@@ -32,6 +32,8 @@ Só no Fala tu. do Windows: clonar voz e as vozes expressivas (XTTS), que depend
   postos pelo `sw.js`, porque o GitHub Pages não deixa configurar).
 - **Vozes do computador**: no Edge aparecem também as naturais da Microsoft, sem ponte; no Chrome, as instaladas no Windows.
 
+Emojis e ícones **não são lidos** por nenhuma voz: a regra está em `js/normalizar.js` e é a mesma do `normalizar.py` do Windows.
+
 ## Estrutura
 - `js/local.js` — o "servidor" dentro do navegador (mesmas rotas `/api/...` do Fala tu. do Windows)
 - `js/pdf.js` — leitura do PDF (pdf.js 6.5.438; o worker leva um remendo que dá a posição exata de cada palavra: ao atualizar o pdf.js, rode `node vendor/pdfjs/remendar.mjs <pdf.worker.min.mjs original>`); `js/segmentar.js` — frases; `js/normalizar.js`, `js/extenso.js`, `js/g2p.js` — texto falável e fonemas (portados do Python, paridade 100%)
