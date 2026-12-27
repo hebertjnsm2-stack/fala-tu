@@ -1,59 +1,90 @@
 // Traz documentos de fora para a biblioteca do aparelho: de um arquivo .falatu (Importar) ou do GitHub (nuvem.js).
-// Os PDFs são lidos de novo aqui no aparelho; o ponto onde você parou é mantido (página + posição aproximada na página).
+// Os PDFs são lidos de novo aqui no aparelho.
 import { banco } from "./banco.js";
 import { montarEstrutura, posPorOffset } from "./segmentar.js";
 import { extrairPdf, esquecerPdf } from "./pdf.js";
+import { comparar, chaveNuvem, chaveAqui, quandoLeu } from "./plano.js";
 
 const lerBytes = async (arq, de, ate) => new Uint8Array(await arq.slice(de, ate).arrayBuffer());
 
-// d = {info, fracao, o?, texto?, pdf?}; obterPdf() devolve o Blob do PDF (só chamado se o documento for PDF)
-export async function adicionarDoc(d, obterPdf, aviso, prefixo) {
-  const info0 = d.info;
-  if (info0.tipo === "pdf") {
-    const blob = await obterPdf();
-    const r = await extrairPdf(blob, (n, t) => aviso(`${prefixo} (página ${n} de ${t})`));
-    const pagina = Math.min(info0.pos?.pagina || 0, r.paginas.length - 1);
-    const nf = r.paginas[pagina]?.frases.length || 0;
-    const frase = nf ? Math.min(nf - 1, Math.round((d.fracao || 0) * nf)) : 0;
-    const info = { ...info0, paginas: r.paginas.length, frases: r.paginas.reduce((s, p) => s + p.frases.length, 0), pos: { pagina, frase }, h: d.h, tituloOrigem: info0.titulo };
-    await banco.gravarPdf(info.id, blob);
-    await banco.gravarDoc(info.id, { info, estrutura: { tipo: "pdf", paginas: r.paginas, caixas: 2 } });
-  } else {
-    const est = montarEstrutura(d.texto, 1);
-    const o = d.o || 0, [pagina, frase] = posPorOffset(est.paginas, o);
-    const info = { ...info0, paginas: est.paginas.length, frases: est.paginas.reduce((s, p) => s + p.frases.length, 0), rev: 1, pos: { pagina, frase, o }, h: d.h, tituloOrigem: info0.titulo };
-    await banco.gravarDoc(info.id, { info, estrutura: est, texto: d.texto });
+// onde a leitura parou na nuvem, nas frases deste aparelho (o PDF é relido aqui: a frase é aproximada, a página é exata)
+function posDaNuvem(d, paginas) {
+  if (d.info.tipo !== "pdf") {
+    const o = d.o || 0, [pagina, frase] = posPorOffset(paginas, o);
+    return { pagina, frase, o };
   }
+  const pagina = Math.max(0, Math.min(d.info.pos?.pagina || 0, paginas.length - 1));
+  const nf = paginas[pagina]?.frases.length || 0;
+  return { pagina, frase: nf ? Math.min(nf - 1, Math.round((d.fracao || 0) * nf)) : 0 };
+}
+function marcar(info, d) {
+  info.h = d.h || info.h; info.tituloOrigem = d.info.titulo;
+  info.posNuvem = chaveNuvem(d.info.pos); info.posBase = chaveAqui(info.pos);
 }
 
-// percorre a lista: traz os novos e refaz os que mudaram no computador (mantendo onde você parou no iPhone)
-export async function trazerDocs(docs, obterPdfDe, aviso) {
-  const existentes = new Map((await banco.listar()).map(d => [d.id, d]));
-  const res = { novos: 0, atualizados: 0, jaExistiam: 0, falhas: [] };
-  for (const [i, d] of docs.entries()) {
-    const nome = d.info.titulo, atual = existentes.get(d.info.id);
-    const mudouConteudo = !!(atual && d.h && atual.h && atual.h !== d.h);
-    if (atual && !mudouConteudo) {
-      const mudouTitulo = !!atual.tituloOrigem && atual.tituloOrigem !== nome;
-      // guarda as marcas para notar mudanças que vierem depois
-      await banco.alterarInfo(atual.id, x => { x.h = d.h || x.h; if (mudouTitulo) x.titulo = nome; x.tituloOrigem = nome; });
-      mudouTitulo ? res.atualizados++ : res.jaExistiam++;
-      continue;
-    }
-    const prefixo = `${atual ? "Atualizando" : "Importando"} ${i + 1} de ${docs.length}: ${nome}`;
+// d = {info, fracao, o?, texto?, pdf?}; obterPdf() devolve o Blob do PDF (só chamado se o documento for PDF)
+export async function adicionarDoc(d, obterPdf, aviso, prefixo) {
+  let blob, estrutura;
+  if (d.info.tipo === "pdf") {
+    blob = await obterPdf();
+    const r = await extrairPdf(blob, (n, t) => aviso(`${prefixo} (página ${n} de ${t})`));
+    estrutura = { tipo: "pdf", paginas: r.paginas, caixas: 2 };
+  } else estrutura = montarEstrutura(d.texto, 1);
+  const { paginas } = estrutura;
+  const info = { ...d.info, paginas: paginas.length, frases: paginas.reduce((s, p) => s + p.frases.length, 0), pos: posDaNuvem(d, paginas) };
+  if (!blob) info.rev = 1;
+  marcar(info, d);
+  if (blob) await banco.gravarPdf(info.id, blob);
+  await banco.gravarDoc(info.id, blob ? { info, estrutura } : { info, estrutura, texto: d.texto });
+}
+
+// aplica um plano do comparar() (já só com o que o usuário deixou marcado)
+export async function aplicarPlano(plano, obterPdfDe, aviso) {
+  const res = { novos: 0, atualizados: 0, paginas: 0, sairam: 0, falhas: [] };
+  const tentar = async (nome, fn) => { try { await fn(); return true; } catch (e) { res.falhas.push(`${nome}: ${e?.message || "o aparelho não conseguiu guardar (confira o espaço livre)"}`); return false; } };
+  for (const { atual } of [...(plano.saem || []), ...(plano.soAqui || [])])
+    if (await tentar(atual.titulo, async () => { esquecerPdf(atual.id); await banco.remover(atual.id); })) res.sairam++;
+  const trazer = [...(plano.novos || []), ...(plano.apagadosAqui || []), ...(plano.mudaram || [])];
+  for (const [i, { d, atual }] of trazer.entries()) {
+    const prefixo = `${atual ? "Atualizando" : "Trazendo"} ${i + 1} de ${trazer.length}: ${d.info.titulo}`;
     aviso(prefixo + "…");
-    try {
-      const novo = atual && d.info.tipo === "texto" ? { ...d, o: atual.pos?.o ?? d.o } : d;
+    const ok = await tentar(d.info.titulo, async () => {
       if (atual) esquecerPdf(atual.id);
-      await adicionarDoc(novo, obterPdfDe(d, prefixo), aviso, prefixo);
-      if (atual) {
-        await banco.alterarInfo(atual.id, x => { if (x.tipo === "pdf" && atual.pos) x.pos = atual.pos; x.aberto = atual.aberto; });
-        res.atualizados++;
-      } else res.novos++;
-    } catch (e) { res.falhas.push(`${nome}: ${e.message}`); }
+      // conteúdo novo, mas a leitura continua onde estava aqui (a página é decidida à parte, em plano.paginas)
+      await adicionarDoc(atual && d.info.tipo === "texto" ? { ...d, o: atual.pos?.o ?? d.o } : d, obterPdfDe(d, prefixo), aviso, prefixo);
+      if (atual) await banco.alterarInfo(atual.id, x => {
+        if (x.tipo === "pdf" && atual.pos) x.pos = atual.pos;
+        for (const c of ["titulo", "tituloOrigem", "aberto", "pos_em", "posNuvem", "posBase"]) if (atual[c] === undefined) delete x[c]; else x[c] = atual[c];
+      });
+    });
+    if (ok) atual ? res.atualizados++ : res.novos++;
     await new Promise(r => setTimeout(r));
   }
+  for (const { d } of plano.nomes || [])
+    if (await tentar(d.info.titulo, () => banco.alterarInfo(d.info.id, x => { x.titulo = x.tituloOrigem = d.info.titulo; }))) res.atualizados++;
+  for (const { d } of plano.paginas || []) {
+    const ok = await tentar(d.info.titulo, async () => {
+      const doc = await banco.lerDoc(d.info.id); if (!doc) return;
+      doc.info.pos = posDaNuvem(d, doc.estrutura.paginas);
+      doc.info.pos_em = quandoLeu(d.info); doc.info.aberto = Math.max(doc.info.aberto || 0, d.info.aberto || 0);
+      await banco.gravarDoc(d.info.id, doc);
+    });
+    if (ok) res.paginas++;
+  }
   return res;
+}
+
+// depois de aplicar (ou se já estava tudo igual): guarda como a nuvem está, para notar o que mudar daqui para a frente.
+// `pulados` = ids cujo conteúdo novo não entrou (falhou ou o usuário desmarcou): continuam valendo como diferentes
+export async function marcarTudo(docs, pulados = new Set()) {
+  for (const d of docs) await banco.alterarInfo(d.info.id, x => { const h = x.h; marcar(x, d); if (pulados.has(x.id)) x.h = h; });
+}
+
+// importar de arquivo: só acrescenta e atualiza (o arquivo pode ser antigo: não apaga nada nem mexe na página)
+async function trazerDocs(docs, obterPdfDe, aviso) {
+  const { novos, mudaram, nomes } = comparar(docs, await banco.listar());
+  const res = await aplicarPlano({ novos, mudaram, nomes }, obterPdfDe, aviso);
+  return { ...res, jaExistiam: docs.length - new Set([...novos, ...mudaram, ...nomes].map(x => x.d.info.id)).size };
 }
 
 export async function importar(arquivo, aviso = () => {}) {

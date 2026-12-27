@@ -7,7 +7,8 @@ import { kokoro, VOZES_NATURAIS } from "./kokoro.js";
 import { microsoft, VOZES_MICROSOFT, registrar, lerRegistro, limparRegistro } from "./microsoft.js";
 import { normalizar, pesosPalavras } from "./normalizar.js";
 import { importar } from "./importar.js";
-import { sincronizar } from "./nuvem.js";
+import { conferirNuvem, aplicarNuvem, apagados } from "./nuvem.js";
+import { chaveAqui } from "./plano.js";
 import { exportacoes } from "./exportar.js";
 
 const PC = !!window.FALATU_PC;   // aberto num computador (lateral.js)
@@ -222,11 +223,17 @@ async function rotear(metodo, caminho, opt) {
   if ((m = /^\/documentos\/([0-9a-f]+)(\/(texto|posicao|titulo))?$/.exec(caminho))) {
     const [, id, , sub] = m;
     if (!sub && metodo === "GET") return abrirDoc(id);
-    if (!sub && metodo === "DELETE") { esquecerPdf(id); await banco.remover(id); return json({ ok: true }); }
+    if (!sub && metodo === "DELETE") {
+      if ((await banco.lerDoc(id))?.info.h) apagados.por(id);   // veio da nuvem: não volta sozinho no próximo "Puxar"
+      esquecerPdf(id); await banco.remover(id); return json({ ok: true });
+    }
     if (sub === "texto" && metodo === "PUT") return salvarTexto(id, await lerCorpo(opt));
     if (sub === "posicao") {
       const p = await lerCorpo(opt);
-      await banco.alterarInfo(id, i => { i.pos = { pagina: p.pagina, frase: p.frase, ...(p.o != null ? { o: p.o } : {}) }; i.aberto = agora(); });
+      await banco.alterarInfo(id, i => {
+        if (chaveAqui(i.pos) !== chaveAqui(p)) i.pos_em = agora();   // quando a leitura andou (abrir o documento não conta)
+        i.pos = { pagina: p.pagina, frase: p.frase, ...(p.o != null ? { o: p.o } : {}) }; i.aberto = agora();
+      });
       return json({ ok: true });
     }
     if (sub === "titulo") {
@@ -263,7 +270,7 @@ window.Local = {
   registrar, lerRegistro, limparRegistro,
   diagnosticoVozes,
   importar,
-  sincronizar,
+  conferirNuvem, aplicarNuvem,
   exportacoes,
   /** quantas vezes mais rápido que a fala esta voz vem sendo gerada aqui (null se ainda não deu para medir) */
   velocidade: voz => voz?.startsWith("nuvem:") ? microsoft.rtf() : voz?.startsWith("kokoro:") ? kokoro.rtf() || +localStorage.getItem("falatu_bench") || null : null,

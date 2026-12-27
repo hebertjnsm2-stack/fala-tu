@@ -1,6 +1,8 @@
 // Puxa a biblioteca de um repositório do GitHub (pode ser PRIVADO, com um token só de leitura) direto no Safari.
 // O token fica só neste aparelho (localStorage) e só é enviado ao api.github.com.
-import { trazerDocs } from "./importar.js";
+import { aplicarPlano, marcarTudo } from "./importar.js";
+import { comparar, temMudanca } from "./plano.js";
+import { banco } from "./banco.js";
 import { microsoft } from "./microsoft.js";
 
 const API = () => window.__NUVEM_API__ || "https://api.github.com/repos/";
@@ -9,7 +11,16 @@ export function limparRepo(repo) {
   return (repo || "").trim().replace(/^https?:\/\/github\.com\//i, "").replace(/\/+$/, "").replace(/\.git$/i, "");
 }
 
-export async function sincronizar({ repo, token }, aviso = () => {}) {
+// ids que o usuário apagou neste aparelho e que a nuvem ainda tem: sem isto voltariam a cada "Puxar da nuvem"
+const CHAVE_APAGADOS = "falatu_apagados";
+export const apagados = {
+  ler() { try { return new Set(JSON.parse(localStorage.getItem(CHAVE_APAGADOS) || "[]")); } catch { return new Set(); } },
+  gravar(ids) { try { localStorage.setItem(CHAVE_APAGADOS, JSON.stringify([...ids])); } catch {} },
+  por(id) { this.gravar(this.ler().add(id)); },
+};
+
+// 1º passo: baixa só a lista da nuvem e compara. Não muda documento nenhum: devolve o plano para o usuário confirmar.
+export async function conferirNuvem({ repo, token }, aviso = () => {}) {
   repo = limparRepo(repo);
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error("Escreva o repositório assim: usuario/nome");
   const h = { Accept: "application/vnd.github.raw+json", "X-GitHub-Api-Version": "2022-11-28" };
@@ -36,6 +47,20 @@ export async function sincronizar({ repo, token }, aviso = () => {}) {
     }
     return new Blob(blocos, { type: "application/pdf" });
   };
-  const res = await trazerDocs(cab.docs, obterPdfDe, aviso);
-  return { ...res, total: cab.docs.length, gerado: cab.gerado, vozMicrosoft: !!cab.voz?.url };
+  if (!Array.isArray(cab.docs)) throw new Error("A lista de documentos da nuvem veio com defeito. No computador, clique em “Enviar p/ iPhone (nuvem)” e tente de novo.");
+  const naNuvem = new Set(cab.docs.map(d => d.info.id));
+  apagados.gravar([...apagados.ler()].filter(id => naNuvem.has(id)));   // já saiu da nuvem: não precisa lembrar
+  const plano = comparar(cab.docs, await banco.listar(), apagados.ler());
+  if (!temMudanca(plano)) await marcarTudo(cab.docs);
+  return { plano, muda: temMudanca(plano), docs: cab.docs, obterPdfDe, gerado: cab.gerado, vozMicrosoft: !!cab.voz?.url };
+}
+
+// 2º passo: aplica só o que ficou marcado. `escolhido` tem o mesmo formato do plano.
+export async function aplicarNuvem({ plano, docs, obterPdfDe }, escolhido, aviso = () => {}) {
+  const res = await aplicarPlano(escolhido, obterPdfDe, aviso);
+  const agora = new Map((await banco.listar()).map(i => [i.id, i]));
+  await marcarTudo(docs, new Set(plano.mudaram.filter(({ d }) => agora.get(d.info.id)?.h !== d.h).map(({ d }) => d.info.id)));
+  const lembrar = apagados.ler(); for (const id of agora.keys()) lembrar.delete(id);
+  apagados.gravar(lembrar);
+  return res;
 }

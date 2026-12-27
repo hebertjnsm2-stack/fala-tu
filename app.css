@@ -665,6 +665,16 @@ button { -webkit-user-select: none; user-select: none; touch-action: manipulatio
 @keyframes subir { from { transform: translateY(40px); opacity: .4; } }
 @media (prefers-reduced-motion: reduce) { .menu-mais, .ferramentas.aberta, .pop, .painel, dialog { animation: none !important; } }
 
+/* puxar da nuvem: o que vai mudar neste aparelho */
+#igualarLista { max-height: 52vh; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.igualar-grupo { margin: 0 0 16px; }
+.igualar-grupo h3 { margin: 0 0 2px; font-size: 15px; }
+.igualar-grupo .ajuda { margin: 0 0 6px; font-size: 13px; }
+.igualar-grupo label { display: flex; gap: 10px; align-items: flex-start; padding: 9px 0; border-top: 1px solid var(--linha); font-size: 14.5px; line-height: 1.35; }
+.igualar-grupo label > span { min-width: 0; overflow-wrap: anywhere; }
+.igualar-grupo label small { display: block; color: var(--suave); font-size: 13px; }
+.igualar-grupo input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--acento); }
+
 /* velocidade livre: − campo + em cima, atalhos prontos em duas colunas */
 .pop.pop-vel { min-width: 196px; padding: 8px; gap: 6px; }
 .vel-livre { display: flex; align-items: center; gap: 6px; padding-bottom: 8px; border-bottom: 1px solid var(--linha); }

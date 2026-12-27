@@ -135,7 +135,7 @@ $("#listaDocs").addEventListener("click", async e => {
     card.classList.toggle("opcoes-abertas", abrir); return;
   }
   if (op === "del") {
-    if (!confirm("Apagar este documento da biblioteca?")) return;
+    if (!confirm(`Apagar este documento deste ${AQUI}?\n\nSe ele veio da nuvem, continua nela. Para sair de todos, apague ${CASA}.`)) return;
     await api(`/api/documentos/${id}`, { method: "DELETE" }); mostrarBiblioteca(); return;
   }
   if (op === "ren") {
@@ -168,31 +168,77 @@ $("#arquivoImport").addEventListener("change", async e => {
 });
 function resumoImport(r) {
   const partes = [];
-  if (r.novos) partes.push(`${r.novos} documento(s) novo(s)`);
-  if (r.atualizados) partes.push(`${r.atualizados} atualizado(s)`);
-  if (!r.novos && !r.atualizados && !r.falhas.length) partes.push("Nada novo para trazer");
+  if (r.sairam) partes.push(r.sairam === 1 ? "1 documento saiu" : `${r.sairam} documentos saíram`);
+  if (r.novos) partes.push(r.novos === 1 ? "1 documento novo" : `${r.novos} documentos novos`);
+  if (r.atualizados) partes.push(r.atualizados === 1 ? "1 atualizado" : `${r.atualizados} atualizados`);
+  if (r.paginas) partes.push(r.paginas === 1 ? "1 página de leitura atualizada" : `${r.paginas} páginas de leitura atualizadas`);
+  if (!partes.length && !r.falhas.length) partes.push("Nada mudou");
   if (r.jaExistiam) partes.push(`${r.jaExistiam} já estavam aqui`);
   if (r.falhas.length) partes.push(`${r.falhas.length} com problema: ${r.falhas.join("; ")}`);
-  const g = r.gerado && new Date(r.gerado);
-  if (g && !isNaN(g)) partes.push(`o PC enviou a nuvem em ${g.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}`);
-  return partes.join(" · ") + ".";
+  return partes.join(" · ").replace(/\.$/, "") + ".";
 }
 function abrirNuvem() {
   let c = {}; try { c = JSON.parse(localStorage.getItem("falatu_nuvem") || "{}"); } catch {}
   $("#nuvemRepo").value = c.repo || "hebertjnsm2-stack/fala-tu-biblioteca"; $("#nuvemToken").value = c.token || "";
   $("#dlgNuvem").showModal();
 }
+const dataHora = d => d && !isNaN(d) ? d.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
+const AQUI = PC ? "computador" : "iPhone", CASA = PC ? "no computador de casa" : "no computador";   // "computador de casa" = o do Fala tu. do Windows, que envia
+let conferencia = null;   // o que a nuvem tem de diferente, esperando a resposta do usuário
 $("#btNuvem").addEventListener("click", async () => {
   const repo = $("#nuvemRepo").value, token = $("#nuvemToken").value;
   $("#dlgNuvem").close();
   toast("Falando com o GitHub…", false, 600000);
   try {
-    const r = await Local.sincronizar({ repo, token }, m => toast(m, false, 600000));
+    if (!$("#telaLeitor").hidden) await mostrarBiblioteca();   // sai da leitura: o documento aberto pode mudar ou sair
+    if (!$("#telaLeitor").hidden) { $("#toast").hidden = true; return; }   // texto editado que não deu para salvar: fica nele
+    await leitor.gravarPosicaoJa();
+    const c = await Local.conferirNuvem({ repo, token }, m => toast(m, false, 600000));
     try { localStorage.setItem("falatu_nuvem", JSON.stringify({ repo, token })); } catch {}
-    toast(resumoImport(r) + (r.vozMicrosoft ? " Vozes da Microsoft ligadas." : ""), r.falhas.length > 0, 12000);
-    mostrarBiblioteca();
-    if (r.vozMicrosoft) { await carregarVozes(); atualizarMotores(); }
+    if (c.vozMicrosoft) { await carregarVozes(); atualizarMotores(); }
+    if (c.muda) { $("#toast").hidden = true; perguntarIgualar(c); return; }
+    const so = c.plano.soAqui.length, quando = dataHora(new Date(c.gerado));
+    toast(`Este ${AQUI} já está igual à nuvem${quando ? ` (enviada em ${quando})` : ""}.`
+      + (so ? ` Além dela, ${so === 1 ? "1 documento existe" : `${so} documentos existem`} só neste ${AQUI}.` : ""), false, 9000);
   } catch (err) { toast(err.message, true, 12000); }
+});
+// mostra o que mudaria e espera a resposta: nada é apagado nem trocado antes do "Atualizar como a nuvem"
+function perguntarIgualar(c) {
+  conferencia = c;
+  const p = c.plano, pag = i => (i.pos?.pagina || i.pos?.frase) ? `pág. ${i.pos.pagina + 1}` : "não iniciado";
+  const grupos = [
+    ["saem", `Sai deste ${AQUI}`, `Não está mais na nuvem: foi apagado ${CASA}.`, x => [x.atual.titulo, x.atual.tipo === "texto" && x.atual.rev > 1 ? "Você editou este texto aqui." : pag(x.atual), true]],
+    ["novos", `Entra neste ${AQUI}`, "", x => [x.d.info.titulo, pag(x.d.info), true]],
+    ["mudaram", `Texto alterado ${CASA}`, "", x => [x.d.info.titulo, x.editadoAqui ? "Você também editou aqui. Marque para trocar pelo texto da nuvem e perder a sua edição." : "", !x.editadoAqui]],
+    ["nomes", `Nome alterado ${CASA}`, "", x => [x.d.info.titulo, `Aqui: ${x.atual.titulo}`, true]],
+    ["paginas", "Página em que você parou", "Marcado: passa a valer a página da nuvem.", x => {
+      const a = pag(x.atual), n = pag(x.d.info);
+      return [x.d.info.titulo, a === n ? `${n}, em outra frase` + (x.vale === "aqui" ? " · a daqui é mais recente" : "")
+        : `Aqui: ${a} · Nuvem: ${n}` + (x.vale === "aqui" ? " · a daqui é mais recente" : ""), x.vale === "nuvem"];
+    }],
+    ["apagadosAqui", "Você apagou aqui, mas ainda está na nuvem", `Marque para trazer de volta. Para sair também da nuvem, apague ${CASA}.`, x => [x.d.info.titulo, "", false]],
+    ["soAqui", `Só existe neste ${AQUI}`, "Não veio da nuvem, então fica. Marque para apagar.", x => [x.atual.titulo, pag(x.atual), false]],
+  ];
+  $("#igualarQuando").textContent = `A nuvem está como a biblioteca ${PC ? "do computador de casa" : "do computador"} em ${dataHora(new Date(c.gerado)) || "data desconhecida"}. Desmarque o que não quiser mudar.`;
+  $("#igualarLista").innerHTML = grupos.filter(([g]) => p[g].length).map(([g, titulo, nota, linha]) =>
+    `<section class="igualar-grupo"><h3>${titulo} (${p[g].length})</h3>${nota ? `<p class="ajuda">${nota}</p>` : ""}${p[g].map((x, i) => {
+      const [nome, detalhe, marcado] = linha(x);
+      return `<label><input type="checkbox" data-grupo="${g}" data-i="${i}"${marcado ? " checked" : ""}><span>${esc(nome)}${detalhe ? `<small>${esc(detalhe)}</small>` : ""}</span></label>`;
+    }).join("")}</section>`).join("");
+  $("#dlgIgualar").showModal(); $("#igualarLista").scrollTop = 0;
+}
+$("#btIgualar").addEventListener("click", async () => {
+  const c = conferencia; if (!c) return;
+  conferencia = null;
+  const escolhido = {};
+  $$("#igualarLista input:checked").forEach(x => { (escolhido[x.dataset.grupo] ||= []).push(c.plano[x.dataset.grupo][+x.dataset.i]); });
+  $("#dlgIgualar").close();
+  toast("Atualizando como a nuvem…", false, 600000);
+  try {
+    const r = await Local.aplicarNuvem(c, escolhido, m => toast(m, false, 600000));
+    toast("Pronto: " + resumoImport(r), r.falhas.length > 0, 12000);
+  } catch (err) { toast(err.message, true, 12000); }
+  mostrarBiblioteca();
 });
 $("#arquivoPdf").addEventListener("change", e => { if (e.target.files[0]) enviarPdf(e.target.files[0]); e.target.value = ""; });
 const zona = $("#telaBiblioteca");
@@ -799,11 +845,15 @@ const leitor = {
 
   salvarPosicao() {
     clearTimeout(this._salvar);
-    this._salvar = setTimeout(() => {
-      const f = this.frases[this.idx]; if (!f || !this.doc) return;
-      if (this.ehTexto && this.txt.frasesVelhas()) return;   // texto editado: quem grava a posição é o salvamento do texto (posição no texto, não número de frase)
-      jsonPost(`/api/documentos/${this.doc.info.id}/posicao`, { pagina: f.p, frase: f.i, o: f.o }, "PUT").catch(() => {});
-    }, 800);
+    this._salvar = setTimeout(() => this.gravarPosicaoJa(), 800);
+  },
+  // grava a posição que ainda estava esperando (se houver)
+  async gravarPosicaoJa() {
+    if (!this._salvar) return;
+    clearTimeout(this._salvar); this._salvar = null;
+    const f = this.frases[this.idx]; if (!f || !this.doc) return;
+    if (this.ehTexto && this.txt.frasesVelhas()) return;   // texto editado: quem grava a posição é o salvamento do texto (posição no texto, não número de frase)
+    await jsonPost(`/api/documentos/${this.doc.info.id}/posicao`, { pagina: f.p, frase: f.i, o: f.o }, "PUT").catch(() => {});
   },
 
   trocarVoz() {

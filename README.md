@@ -17,6 +17,11 @@ A página percebe sozinha que está num computador (`window.FALATU_PC` e a class
 numa palavra lê dali (no iPhone é toque duplo), tecla F para o modo foco, **Baixar MP3** no menu e textos sem "iPhone".
 Só no Fala tu. do Windows: clonar voz e as vozes expressivas (XTTS), que dependem da placa de vídeo.
 
+## Puxar da nuvem
+O computador espelha a biblioteca num repositório privado; o app compara com a do aparelho e **pergunta** antes de
+ficar igual (`js/plano.js`): o que sai, o que entra, nomes, textos e a página em que você parou (vale a leitura mais
+recente). O que foi criado só no aparelho fica, e o que foi apagado nele não volta sozinho.
+
 ## Vozes
 - **Vozes da Microsoft** (Francisca, Antônio, Ava, Emma, Andrew, Brian): as mais naturais, com o destaque
   acompanhando o tempo real de cada palavra. Precisam de internet. O Safari não consegue falar direto com o serviço
