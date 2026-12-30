@@ -316,7 +316,7 @@ const leitor = {
     this._sessao = null; this.atualizarSessao();
     this.destacar(true);
     this.atualizarTempo();
-    window.Sinc?.aoAbrir(d.info);
+    window.Sinc?.aoAbrir(d.info); window.Relogio?.aoAbrir();
     if (this.ehTexto && editar) this.txt.entrarNaEdicao();
     else if (tocarJa && this.frases.length) this.tocar();
     if (!pref.dicaDuplo && this.frases.length && !editar) {   // novidade: avisa uma vez
@@ -751,6 +751,7 @@ const leitor = {
       this.palavra(w0 + Math.min(w, palavras.length - 1));
       this.atualizarTempo(frac * resto.length / CHARS_POR_SEG / pref.vel);
     };
+    u.onstart = () => { if (vale()) window.Relogio?.falou(resto.length); };
     u.onend = () => { if (vale()) this.aoTerminar(); };
     u.onerror = e => {
       if (meu !== this._falaId || e.error === "canceled" || e.error === "interrupted") return;
@@ -780,6 +781,7 @@ const leitor = {
   pausar() {
     const lia = this.tocando;
     this.tocando = false; this.esperando = false; this.audio.pause(); this.pararFalaSistema(); this.soltarTela(); this.ui();
+    window.Relogio?.aoPausar();
     if (lia) window.Sinc?.aoPausar();   // parou: a página vai para os outros aparelhos já
   },
   parar() {
@@ -805,13 +807,14 @@ const leitor = {
     this.idx = Math.max(0, Math.min(i, this.frases.length - 1));
     this.inicio = palavra > 0 ? { i: this.idx, w: palavra } : null;
     if (this.ehTexto) this.txt.caretMudou = false;
-    this.audio.pause(); this.pararFalaSistema(); this.geracao++; this.precisaAlmofada = true;
+    this.audio.pause(); this.pararFalaSistema(); window.Relogio?.parou(); this.geracao++; this.precisaAlmofada = true;
     for (const k of [...this.abortos.keys()]) if (k !== this.idx) this.soltar(k);  // pedidos da posição antiga não valem mais
     this.destacar(true); this.atualizarTempo(); this.salvarPosicao();
     if (tocar) this.tocar();
   },
 
   aoTerminar() {
+    window.Relogio?.parou();            // a frase acabou: conta até o último instante dela
     if (this.ehTexto && this.txt.frasesVelhas()) { this.txt.continuarAposEdicao(); return; }   // não lê frase desatualizada
     if (this.idx >= this.frases.length - 1) { this.pausar(); toast("Fim do documento."); return; }
     this.idx++; this.destacar(!this.rolagemManual); this.atualizarTempo();
@@ -820,6 +823,7 @@ const leitor = {
 
   aoTempo() {
     const a = this.audio; if (!a.duration || this._encerrou) return;   // já passou para a frase seguinte (corte do silêncio final)
+    window.Relogio?.medir(a);
     const falado = Math.max(a.duration - PAUSA_FINAL, 0.1);
     const frac = Math.min(a.currentTime / falado, 1);
     const f = this.frases[this.idx]; if (!f) return;
@@ -874,7 +878,7 @@ const leitor = {
 
   trocarVoz() {
     const eraTocando = this.tocando;
-    this.audio.pause(); this.pararFalaSistema(); this.geracao++; this.plano = SEM_PLANO; this.precisaAlmofada = true;
+    this.audio.pause(); this.pararFalaSistema(); window.Relogio?.parou(); this.geracao++; this.plano = SEM_PLANO; this.precisaAlmofada = true;
     for (const i of [...this.buffers.keys()]) this.soltar(i);
     this.audios.forEach(x => { x._i = null; });
     if (eraTocando) this.tocar();
@@ -903,6 +907,7 @@ const leitor = {
     b.classList.toggle("esperando", this.esperando);
     b.title = this.esperando ? "Gerando a voz…" : this.tocando ? "Pausar (espaço)" : "Ler (espaço)";
     if ("mediaSession" in navigator) navigator.mediaSession.playbackState = this.tocando ? "playing" : "paused";
+    window.Relogio?.pintar();
   },
 };
 

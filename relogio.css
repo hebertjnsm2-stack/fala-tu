@@ -1,0 +1,53 @@
+/* Tempo de leitura (relogio.js). O mesmo arquivo no Fala tu. do Windows e no app do iPhone. */
+.rel-titulo { grid-column: 2; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
+.rel-bt { display: inline-flex; align-items: center; gap: 5px; flex: none; position: relative; border: 0; border-radius: 8px; background: none; color: var(--suave);
+  font-size: 12px; line-height: 1.3; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rel-bt svg { width: 15px; height: 15px; flex: none; }
+.rel-bt i { font-style: normal; } .rel-bt b { font-weight: 600; }
+.rel-ponteiro { transform-origin: 12px 13.5px; }
+.rel-bt.contando svg { color: var(--acento); } .rel-bt.contando b { color: var(--texto); }
+html.noite .rel-bt.contando svg, html.noite-inv .rel-bt.contando svg { color: var(--texto); }
+.rel-bt.contando .rel-ponteiro { animation: rel-gira 4s linear infinite; }
+@keyframes rel-gira { to { transform: rotate(360deg); } }
+/* computador: no começo da linha do progresso, sem aumentar a altura da barra */
+.rel-titulo .rel-bt { display: none; }
+.progresso .rel-bt { min-width: 122px; padding: 3px 8px; margin: -4px 0 -4px -8px; }
+.progresso .rel-bt:hover { background: var(--painel); color: var(--texto); }
+/* celular: uma linha pequena embaixo do título; a área de toque inclui o título */
+@media (max-width: 760px) {
+  .rel-titulo { align-items: center; }
+  .rel-titulo .titulo-doc { max-width: 100%; line-height: 1.25; }
+  .rel-titulo .rel-bt { display: inline-flex; gap: 4px; padding: 1px 6px; font-size: 11.5px; }
+  .rel-titulo .rel-bt::before { content: ""; position: absolute; inset: -22px 0 -6px; }
+  .rel-titulo .rel-bt svg { width: 13px; height: 13px; stroke-width: 2.2; }
+  .progresso .rel-bt { display: none; }
+}
+
+@media (max-width: 359px) { .rel-titulo .rel-bt { padding: 1px 0; } .rel-titulo .rel-bt i { display: none; } }   /* tela estreita: só o ícone e o tempo, sem encostar nos vizinhos */
+
+#dlgTempo, #dlgZerar { max-width: 440px; }
+#dlgTempo { width: 440px; max-height: min(86vh, 720px); overflow-y: auto; overscroll-behavior: contain; }
+.rel-topo { display: flex; align-items: center; justify-content: space-between; }
+.rel-topo h2 { margin: 0; } .rel-topo .icone { color: var(--suave); margin-right: -7px; }
+#dlgTempo .rel-doc { margin: 0 0 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rel-resumo { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0; outline: none; font-variant-numeric: tabular-nums; }
+.rel-resumo > div { display: flex; flex-direction: column-reverse; justify-content: flex-end; padding: 10px 12px; border-radius: 10px; background: var(--painel2); }
+.rel-resumo dt { font-size: 13px; color: var(--suave); line-height: 1.35; } .rel-resumo dt small { display: block; font-size: 12px; opacity: .85; }
+.rel-resumo dd { margin: 0; font-size: 19px; font-weight: 700; line-height: 1.3; }
+.rel-resumo > div:nth-child(n+5) { grid-column: 1 / -1; flex-direction: row; align-items: baseline; justify-content: space-between; gap: 12px; padding: 7px 2px; border-radius: 0; background: none; border-bottom: 1px solid var(--linha); }
+.rel-resumo > div:nth-child(n+5) dt { color: var(--texto); font-size: 14px; } .rel-resumo > div:nth-child(n+5) dt small { color: var(--suave); }
+.rel-resumo > div:nth-child(n+5) dd { font-size: 15px; font-weight: 600; white-space: nowrap; }
+#dlgTempo h3 { margin: 18px 0 4px; font-size: 15px; }
+.rel-dias { font-variant-numeric: tabular-nums; font-size: 14px; }
+.rel-dias details { border-bottom: 1px solid var(--linha); }
+.rel-dias summary { display: flex; align-items: center; padding: 9px 2px; cursor: pointer; list-style: none; } .rel-dias summary::-webkit-details-marker { display: none; }
+.rel-dias summary span { flex: 1; } .rel-dias summary b { font-weight: 600; }
+.rel-dias summary::after { content: ""; width: 7px; height: 7px; margin: -4px 4px 0 12px; border: solid var(--suave); border-width: 0 1.8px 1.8px 0; transform: rotate(45deg); transition: transform .15s ease; }
+.rel-dias details[open] summary::after { transform: rotate(225deg); margin-top: 4px; }
+.rel-dias p { display: flex; gap: 10px; margin: 0; padding: 3px 25px 3px 12px; color: var(--suave); } .rel-dias p.ajuda { padding: 6px 2px; }
+.rel-dias p i { flex: 1; font-style: normal; font-size: 13px; opacity: .85; } .rel-dias p b { font-weight: 500; } .rel-dias p:last-child { padding-bottom: 10px; }
+.rel-zerar { display: block; margin: 16px 0 0; padding: 6px 2px; border: 0; background: none; font-size: 13px; color: var(--suave); } .rel-zerar:hover { color: var(--texto); text-decoration: underline; }
+.rel-opcoes { display: grid; gap: 8px; margin: 0 0 16px; } .rel-opcoes button { text-align: left; padding: 10px 14px; } .rel-opcoes button:disabled { opacity: .45; cursor: default; }
+.rel-opcoes small { display: block; font-size: 13px; font-weight: 400; color: var(--suave); }
+@media (max-width: 760px) { #dlgTempo, #dlgZerar { width: 100%; max-width: 100%; } #dlgTempo { max-height: 86vh; } .rel-dias summary { padding: 12px 2px; } .rel-zerar { padding: 12px 2px; } }
+@media (prefers-reduced-motion: reduce) { .rel-ponteiro { animation: none !important; } }

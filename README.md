@@ -26,6 +26,10 @@ A página em que você parou é a mesma no Fala tu. do Windows e aqui, nos dois 
 não passa por cima dela. Vai só o código do documento e a posição, nunca o nome nem o texto. Sem internet, a posição fica
 guardada e vai na volta. O botão "Sincronizar progresso de leitura agora" faz a mesma conversa na hora.
 
+O tempo de leitura em voz alta de cada PDF (relógio embaixo do título; toque nele para o histórico) é medido pelo áudio que
+tocou de verdade (`relogio.js`, igual ao do Windows), fica num banco próprio do aparelho (`js/tempo.js`, `js/tempo-regras.js`)
+e vai na mesma conversa da página. É ligado ao conteúdo do PDF, não ao nome nem ao aparelho.
+
 ## Puxar da nuvem
 O computador espelha a biblioteca num repositório privado; o app compara com a do aparelho e **pergunta** antes de
 ficar igual (`js/plano.js`): o que sai, o que entra, nomes, textos e a página em que você parou (vale a leitura mais

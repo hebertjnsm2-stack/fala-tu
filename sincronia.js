@@ -64,7 +64,7 @@ window.Sinc = (() => {
     const mexeu = () => leitor._salvar || leitor._gravando || tVista || leitor.idx !== idx;
     try {
       st = await api(`/api/progresso?doc=${id}&oculta=${document.hidden ? 1 : 0}`);
-      mostrar();
+      mostrar(); window.Relogio?.aoSaber(st);
       const n = st.doc?.novidade;
       if (n && id === leitor.doc?.info.id && mostradas[id] !== n.id && (leitor.tocando || !mexeu())) {
         mostradas[id] = n.id;

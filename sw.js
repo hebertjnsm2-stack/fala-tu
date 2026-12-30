@@ -1,10 +1,10 @@
 // Service worker do Fala tu.: deixa o app abrir sem internet depois da primeira visita.
 //  - arquivos pesados e que nÃ£o mudam (vendor/, modelos/): cache primeiro
 //  - o resto (pÃ¡ginas, scripts): rede primeiro, cache se estiver sem internet (assim as atualizaÃ§Ãµes chegam sozinhas)
-const VERSAO = "falatu-app-v21";
+const VERSAO = "falatu-app-v22";
 const PESADOS = /\/(vendor|modelos)\//;
-const BASICO = ["./", "index.html", "app.css", "app.js", "sincronia.js", "sincronia.css", "editor.js", "lateral.js", "manifest.webmanifest", "icone.png", "icone-180.png", "icone-512.png", "favicon.png",
-  "js/boot.js", "js/local.js", "js/banco.js", "js/pdf.js", "js/segmentar.js", "js/kokoro.js", "js/kokoro-worker.js", "js/normalizar.js", "js/extenso.js", "js/g2p.js", "js/importar.js", "js/plano.js", "js/nuvem.js", "js/progresso.js", "js/microsoft.js", "js/exportar.js",
+const BASICO = ["./", "index.html", "app.css", "app.js", "sincronia.js", "sincronia.css", "relogio.js", "relogio.css", "editor.js", "lateral.js", "manifest.webmanifest", "icone.png", "icone-180.png", "icone-512.png", "favicon.png",
+  "js/boot.js", "js/local.js", "js/banco.js", "js/pdf.js", "js/segmentar.js", "js/kokoro.js", "js/kokoro-worker.js", "js/normalizar.js", "js/extenso.js", "js/g2p.js", "js/importar.js", "js/plano.js", "js/nuvem.js", "js/progresso.js", "js/tempo.js", "js/tempo-regras.js", "js/microsoft.js", "js/exportar.js",
   "vendor/pdfjs/pdf.min.mjs", "vendor/pdfjs/pdf.worker.letras.min.mjs"];
 
 // No computador as páginas saem "isoladas" (COOP/COEP): é o que libera ao navegador usar vários núcleos na voz natural

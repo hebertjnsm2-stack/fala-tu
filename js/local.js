@@ -11,6 +11,7 @@ import { conferirNuvem, aplicarNuvem, apagados } from "./nuvem.js";
 import { chaveAqui } from "./plano.js";
 import { exportacoes } from "./exportar.js";
 import { progresso } from "./progresso.js";
+import { tempo } from "./tempo.js";
 
 const PC = !!window.FALATU_PC;   // aberto num computador (lateral.js)
 
@@ -288,6 +289,16 @@ async function rotear(metodo, caminho, opt, consulta) {
     return json({ ...await progresso.status(), ...r });
   }
   if (caminho === "/progresso/ja") { progresso.ja(); return json({ ok: true }); }
+  if (caminho.startsWith("/tempo")) {           // tempo de leitura em voz alta (as mesmas rotas do servidor.py)
+    const p = metodo === "GET" ? { doc: new URLSearchParams(consulta).get("doc") } : await lerCorpo(opt), codigo = await tempo.codigo(p.doc);
+    if (caminho === "/tempo" && metodo === "POST") {
+      if (codigo) { await tempo.guardar(codigo, p.blocos); if (p.fim) progresso.andou(); }
+      return json({ ok: !!codigo, marca: tempo.marca });
+    }
+    if (!codigo) return erro(404, "Documento não encontrado (talvez tenha sido apagado).");
+    if (caminho === "/tempo") return json({ ...await tempo.listar(codigo), desvio: progresso.lerEstado().desvio || 0 });
+    if (caminho === "/tempo/zerar") { await tempo.zerar(codigo, p.dia, p.ate); progresso.ja(); return json({ ok: true }); }
+  }
   if (caminho === "/rede") return json({ ativo: false });
   if (caminho === "/ping") return json({ ok: true });
   return erro(404, "Não encontrado.");
@@ -317,9 +328,12 @@ window.Local = {
   /** computador compartilhado: tira daqui a biblioteca, o token, a chave da ponte, as preferências e os arquivos guardados.
    *  Só o que é do Fala tu.: outros sites do mesmo endereço (usuario.github.io) guardam as coisas deles no mesmo lugar. */
   async apagarTudo() {
-    await progresso.sincronizar().catch(() => {});   // o que foi lido aqui e ainda não tinha ido
+    for (let k = 0; k < 20; k++) {                   // o que foi lido aqui e ainda não tinha ido
+      if (!await progresso.sincronizar().then(() => true, () => false)) break;
+      const falta = await tempo.paraEnviar().catch(() => null); if (!falta?.blocos.length && !falta?.marcas.length) break;
+    }
     progresso.parar();
-    await banco.limpar();
+    await banco.limpar(); await tempo.limpar();
     for (const k of Object.keys(localStorage)) if (k.startsWith("falatu")) localStorage.removeItem(k);
     if (window.caches) for (const k of await caches.keys()) if (k.startsWith("falatu-")) await caches.delete(k);
   },

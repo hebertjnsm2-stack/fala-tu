@@ -6,9 +6,12 @@
 //
 // De cada documento fica guardado { id, v, k, envio }: a versão e a posição (k) em que os aparelhos combinaram pela última
 // vez. Posição diferente de k = falta enviar. Não há fila para se perder: fechar o app ou ficar sem internet não apaga nada.
+//
+// O tempo de leitura (tempo.js) vai de carona no mesmo pedido. Uma falha dele não atrapalha a página, que é resolvida antes.
 import { banco } from "./banco.js";
 import { microsoft } from "./microsoft.js";
 import { posPorOffset } from "./segmentar.js";
+import { digital, tempo } from "./tempo.js";
 
 const RITMO = 5000, RITMO_OCULTA = 30000;   // ms entre as conversas, com o app na tela e fora dela
 const CHAVE = "falatu_progresso";
@@ -82,7 +85,7 @@ class Progresso {
       : this.emCurso && Date.now() - this.emCurso > 700 ? "sincronizando"
       : navigator.onLine === false ? "sem-conexao" : this.erro ? this.erro.tipo
       : pend && Date.now() - this.pendenteDesde > 12000 ? "pendente" : ok_em ? "sincronizado" : "sincronizando";
-    const r = { estado, erro: this.erro?.message || "", pendentes: pend, ok_em, marca: this.marca };
+    const r = { estado, erro: this.erro?.message || "", pendentes: pend, ok_em, marca: this.marca, tempo: tempo.marca };
     const d = doc && await banco.lerInfo(doc);
     if (d) r.doc = { pos: d.pos, vista: d.vista, novidade: this.novidades[doc] };
     return r;
@@ -150,6 +153,9 @@ class Progresso {
 
   async conversar(tudo) {
     if (!microsoft.configurada) await this.pedir({});
+    // a página não espera o tempo de leitura: enquanto ele grava o que chegou, as conversas seguem sem ele
+    const falha = x => { console.warn("tempo de leitura:", x); }, prazo = new Promise(ok => setTimeout(ok, 3000));
+    const lendoTempo = this.gravandoTempo ? null : Promise.race([tempo.paraEnviar().catch(falha), prazo]);   // junto com o resto: saindo do app, cada instante conta
     await this.digitais();
     const e = this.lerEstado(), res = { enviados: 0, recebidos: 0 };
     const infos = await banco.listar(), locais = new Set(infos.map(i => i.id)), porCodigo = new Map(), envios = new Map();
@@ -160,9 +166,9 @@ class Progresso {
     }
     for (const id of Object.keys(e.docs)) if (!locais.has(id)) delete e.docs[id];
     this.gravarEstado(e);                    // o número do envio fica guardado antes de sair
-    const antes = Date.now();
+    const doTempo = await lendoTempo, antes = Date.now();
     const r = await this.pedir({ disp: e.disp, nome: APARELHO, desde: tudo || this.primeira ? 0 : e.seq,
-      relogio: { agora: antes, desvio: e.desvio }, envios: [...envios.values()].map(x => x.corpo) });
+      relogio: { agora: antes, desvio: e.desvio }, envios: [...envios.values()].map(x => x.corpo), tempo: doTempo });
     const desvio = r.agora - (antes + Date.now()) / 2;
     for (const reg of [...r.mudancas, ...r.resultados.map(x => x.reg)]) if (reg?.h) e.hs[reg.doc] = reg.h;
     if (r.seq < e.seq) for (const m of Object.values(e.docs)) { m.v = 0; m.k = null; }   // o registro da nuvem recomeçou: tudo daqui volta a ser candidato
@@ -183,6 +189,10 @@ class Progresso {
     this.primeira = false;
     this.gravarEstado({ ...e, seq: r.seq, desvio: Math.round(desvio), ok_em: Date.now() / 1000 });
     if (res.recebidos) this.marca++;
+    if (doTempo && !this.parado) {
+      this.gravandoTempo = true;
+      tempo.receber(r.tempo, doTempo).catch(falha).then(() => { this.gravandoTempo = false; if (tempo.mais && !document.hidden) this.ja(); });   // veio um lote: busca o próximo
+    }
     return res;
   }
 
@@ -224,7 +234,7 @@ class Progresso {
   async digitais() {
     const i = (await banco.listar()).find(i => i.tipo === "pdf" && !i.h && !i.tituloOrigem && !i.hash); if (!i || !crypto.subtle) return;
     const pdf = await banco.lerPdf(i.id); if (!pdf) return;
-    const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-1", await pdf.arrayBuffer()))].map(b => b.toString(16).padStart(2, "0")).join("").slice(0, 16);
+    const hash = await digital(pdf);
     await banco.alterarInfo(i.id, x => { x.hash = hash; });
   }
 
