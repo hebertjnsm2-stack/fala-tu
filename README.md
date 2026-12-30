@@ -1,7 +1,8 @@
 # Fala tu. (versão web: iPhone e qualquer computador)
 
 Leitor de PDF/texto com voz que roda **inteiro no navegador**, do iPhone ou de qualquer computador. Hospedado de graça
-no GitHub Pages; a biblioteca, os PDFs e o ponto onde você parou ficam **só no aparelho** (IndexedDB). Não tem servidor.
+no GitHub Pages; a biblioteca e os PDFs ficam **só no aparelho** (IndexedDB). O ponto onde você parou também vai para a
+ponte da Cloudflare do próprio usuário, para ser o mesmo nos outros aparelhos (ver "Progresso de leitura").
 
 ## Instalar no iPhone
 1. Abra o endereço do site no **Safari**.
@@ -16,6 +17,14 @@ no GitHub Pages; a biblioteca, os PDFs e o ponto onde você parou ficam **só no
 A página percebe sozinha que está num computador (`window.FALATU_PC` e a classe `pc`, em `lateral.js`). Muda: um clique
 numa palavra lê dali (no iPhone é toque duplo), tecla F para o modo foco, **Baixar MP3** no menu e textos sem "iPhone".
 Só no Fala tu. do Windows: clonar voz e as vozes expressivas (XTTS), que dependem da placa de vídeo.
+
+## Progresso de leitura
+
+A página em que você parou é a mesma no Fala tu. do Windows e aqui, nos dois sentidos e sozinha (`js/progresso.js`, par do
+`progresso.py` do computador; a tela é o `sincronia.js`, igual nos dois). O registro único fica na ponte da Cloudflare
+(`fala-tu-voz`, `POST /progresso`), que decide os conflitos: vale a leitura mais recente, e quem não conhecia a versão atual
+não passa por cima dela. Vai só o código do documento e a posição, nunca o nome nem o texto. Sem internet, a posição fica
+guardada e vai na volta. O botão "Sincronizar progresso de leitura agora" faz a mesma conversa na hora.
 
 ## Puxar da nuvem
 O computador espelha a biblioteca num repositório privado; o app compara com a do aparelho e **pergunta** antes de

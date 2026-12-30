@@ -33,6 +33,7 @@ export async function adicionarDoc(d, obterPdf, aviso, prefixo) {
   const { paginas } = estrutura;
   const info = { ...d.info, paginas: paginas.length, frases: paginas.reduce((s, p) => s + p.frases.length, 0), pos: posDaNuvem(d, paginas) };
   if (!blob) info.rev = 1;
+  info.copiada = true;   // a página veio junto com o documento: não é uma leitura feita aqui (progresso.js)
   marcar(info, d);
   if (blob) await banco.gravarPdf(info.id, blob);
   await banco.gravarDoc(info.id, blob ? { info, estrutura } : { info, estrutura, texto: d.texto });
@@ -54,7 +55,7 @@ export async function aplicarPlano(plano, obterPdfDe, aviso) {
       await adicionarDoc(atual && d.info.tipo === "texto" ? { ...d, o: atual.pos?.o ?? d.o } : d, obterPdfDe(d, prefixo), aviso, prefixo);
       if (atual) await banco.alterarInfo(atual.id, x => {
         if (x.tipo === "pdf" && atual.pos) x.pos = atual.pos;
-        for (const c of ["titulo", "tituloOrigem", "aberto", "pos_em", "posNuvem", "posBase"]) if (atual[c] === undefined) delete x[c]; else x[c] = atual[c];
+        for (const c of ["titulo", "tituloOrigem", "aberto", "pos_em", "posNuvem", "posBase", "vista", "copiada"]) if (atual[c] === undefined) delete x[c]; else x[c] = atual[c];
       });
     });
     if (ok) atual ? res.atualizados++ : res.novos++;
@@ -66,6 +67,7 @@ export async function aplicarPlano(plano, obterPdfDe, aviso) {
     const ok = await tentar(d.info.titulo, async () => {
       const doc = await banco.lerDoc(d.info.id); if (!doc) return;
       doc.info.pos = posDaNuvem(d, doc.estrutura.paginas);
+      delete doc.info.copiada; delete doc.info.vista;
       doc.info.pos_em = quandoLeu(d.info); doc.info.aberto = Math.max(doc.info.aberto || 0, d.info.aberto || 0);
       await banco.gravarDoc(d.info.id, doc);
     });

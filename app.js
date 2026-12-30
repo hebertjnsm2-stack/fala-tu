@@ -38,8 +38,8 @@ async function api(url, opt = {}) {
   }
   return r.headers.get("content-type")?.includes("json") ? r.json() : r;
 }
-const jsonPost = (url, corpo, metodo = "POST") =>
-  api(url, { method: metodo, headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
+const jsonPost = (url, corpo, metodo = "POST", extra = {}) =>
+  api(url, { method: metodo, headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo), ...extra });
 function fmtTempo(s) {
   s = Math.max(0, Math.round(s));
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = String(s % 60).padStart(2, "0");
@@ -97,6 +97,7 @@ async function atualizarMotores() {
 async function mostrarBiblioteca() {
   if (leitor.ehTexto && !(await leitor.txt.fecharComSeguranca())) return;   // texto editado: só sai depois de salvo
   leitor.parar();
+  await leitor.gravarPosicaoJa(); await window.Sinc?.aoSair();   // o que ainda esperava para ser gravado, antes de sair do documento
   $("#telaLeitor").hidden = true; $("#telaBiblioteca").hidden = false; modoFoco(false);
   const docs = await api("/api/biblioteca");
   const filtro = $("#buscaBiblioteca").value.trim().toLowerCase();
@@ -120,9 +121,10 @@ async function mostrarBiblioteca() {
   // tempo estimado por documento (usa contagem de frases como aproximação)
   $$(".doc", el).forEach((card, i) => {
     const d = lista[i];
-    const prog = d.paginas > 1 ? d.pos.pagina / (d.paginas - 1) : (d.pos.frase ? 0.5 : 0);
+    const pagina = d.vista?.pagina ?? d.pos.pagina;   // a última página na tela, se a pessoa rolou para longe da frase lida
+    const prog = d.paginas > 1 ? pagina / (d.paginas - 1) : (d.pos.frase ? 0.5 : 0);
     card.querySelector(".meta").textContent =
-      `${d.tipo === "pdf" ? d.paginas + " pág. · " : ""}${d.pos.pagina || d.pos.frase ? "parou na pág. " + (d.pos.pagina + 1) + (d.paginas > 1 && prog >= 0.01 ? " · " + Math.round(prog * 100) + "%" : "") : "não iniciado"}`;
+      `${d.tipo === "pdf" ? d.paginas + " pág. · " : ""}${pagina || d.pos.pagina || d.pos.frase ? "parou na pág. " + (pagina + 1) + (d.paginas > 1 && prog >= 0.01 ? " · " + Math.round(prog * 100) + "%" : "") : "não iniciado"}`;
     card.insertAdjacentHTML("beforeend", `<div class="barrinha"><div style="width:${Math.round(prog * 100)}%"></div></div>`);
   });
 }
@@ -298,8 +300,11 @@ const leitor = {
   async abrir(id, aviso, tocarJa, editar = false) {
     if (this.ehTexto && !(await this.txt.fecharComSeguranca())) return;   // trocar de documento com texto editado: salva antes
     this.parar(); menuCel(false);
+    await this.gravarPosicaoJa(); await window.Sinc?.aoSair();   // a posição do documento que estava aberto, antes de trocar
+    if (!tocarJa) await window.Sinc?.antesDeAbrir();   // a página pode ter andado em outro aparelho agora há pouco
     const d = await api(`/api/documentos/${id}`);
     this.doc = d; this.buffers.clear(); this.geracao++; this._acum = null;
+    clearTimeout(this._garantiaRolagem);   // era do documento anterior: rolaria este para a página daquele
     this.achatar();
     $("#tituloDoc").textContent = d.info.titulo;
     $("#telaBiblioteca").hidden = true; $("#telaLeitor").hidden = false;
@@ -311,6 +316,7 @@ const leitor = {
     this._sessao = null; this.atualizarSessao();
     this.destacar(true);
     this.atualizarTempo();
+    window.Sinc?.aoAbrir(d.info);
     if (this.ehTexto && editar) this.txt.entrarNaEdicao();
     else if (tocarJa && this.frases.length) this.tocar();
     if (!pref.dicaDuplo && this.frases.length && !editar) {   // novidade: avisa uma vez
@@ -502,6 +508,7 @@ const leitor = {
 
   // o usuário rolou por conta própria: mostra "Voltar à leitura" se a frase lida saiu da tela
   aoRolar() {
+    window.Sinc?.aoRolar();
     if (Date.now() - (this._rolandoSozinho || 0) < 900) return;
     this.rolagemManual = true;
     const r = this.retanguloAtual();
@@ -637,7 +644,7 @@ const leitor = {
     }
   },
 
-  async tocar() {
+  async tocar(seguindo = false) {   // seguindo: só passou para a próxima frase
     if (this.ehTexto) {
       // editando: se o usuário mexeu no cursor/texto desde a última leitura, começa DO CURSOR (leitura que já está tocando segue em frente)
       const doCursor = this.txt.editando && this.txt.caretMudou && !this.tocando;
@@ -651,6 +658,7 @@ const leitor = {
     }
     if (!this.frases.length) { if (this.ehTexto) toast("Ainda não há texto para ler. Clique em “Editar texto” e digite ou cole algo."); this.pausar(); return; }
     this.tocando = true; this.ui();
+    window.Sinc?.aoTocar(seguindo);
     const i = this.idx, ger = this.geracao;
     this.atualizarSessao();
     const w0 = this.inicio?.i === i ? this.inicio.w : 0;   // toque duplo numa palavra: a frase começa dela
@@ -769,7 +777,11 @@ const leitor = {
     else toast("Gerando a voz desta frase…", false, 1800);
   },
 
-  pausar() { this.tocando = false; this.esperando = false; this.audio.pause(); this.pararFalaSistema(); this.soltarTela(); this.ui(); },
+  pausar() {
+    const lia = this.tocando;
+    this.tocando = false; this.esperando = false; this.audio.pause(); this.pararFalaSistema(); this.soltarTela(); this.ui();
+    if (lia) window.Sinc?.aoPausar();   // parou: a página vai para os outros aparelhos já
+  },
   parar() {
     this.pausar(); this.geracao++; this.plano = SEM_PLANO;
     for (const i of [...this.buffers.keys()]) this.soltar(i);
@@ -803,7 +815,7 @@ const leitor = {
     if (this.ehTexto && this.txt.frasesVelhas()) { this.txt.continuarAposEdicao(); return; }   // não lê frase desatualizada
     if (this.idx >= this.frases.length - 1) { this.pausar(); toast("Fim do documento."); return; }
     this.idx++; this.destacar(!this.rolagemManual); this.atualizarTempo();
-    this.tocar();
+    this.tocar(true);
   },
 
   aoTempo() {
@@ -846,6 +858,8 @@ const leitor = {
   salvarPosicao() {
     clearTimeout(this._salvar);
     this._salvar = setTimeout(() => this.gravarPosicaoJa(), 800);
+    const f = this.frases[this.idx];
+    if (f && this.doc && !this.ehTexto) Local.lembrarPosicao(this.doc.info.id, { pagina: f.p, frase: f.i });   // na hora: se o app for morto antes dos 800 ms, ela volta na próxima abertura
   },
   // grava a posição que ainda estava esperando (se houver)
   async gravarPosicaoJa() {
@@ -853,7 +867,9 @@ const leitor = {
     clearTimeout(this._salvar); this._salvar = null;
     const f = this.frases[this.idx]; if (!f || !this.doc) return;
     if (this.ehTexto && this.txt.frasesVelhas()) return;   // texto editado: quem grava a posição é o salvamento do texto (posição no texto, não número de frase)
-    await jsonPost(`/api/documentos/${this.doc.info.id}/posicao`, { pagina: f.p, frase: f.i, o: f.o }, "PUT").catch(() => {});
+    this._gravando = (this._gravando || 0) + 1;
+    await jsonPost(`/api/documentos/${this.doc.info.id}/posicao`, { pagina: f.p, frase: f.i, o: f.o }, "PUT", { keepalive: true }).catch(() => {});
+    this._gravando--;
   },
 
   trocarVoz() {

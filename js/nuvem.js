@@ -4,6 +4,7 @@ import { aplicarPlano, marcarTudo } from "./importar.js";
 import { comparar, temMudanca } from "./plano.js";
 import { banco } from "./banco.js";
 import { microsoft } from "./microsoft.js";
+import { progresso } from "./progresso.js";
 
 const API = () => window.__NUVEM_API__ || "https://api.github.com/repos/";
 
@@ -50,13 +51,21 @@ export async function conferirNuvem({ repo, token }, aviso = () => {}) {
   if (!Array.isArray(cab.docs)) throw new Error("A lista de documentos da nuvem veio com defeito. No computador, clique em “Enviar p/ iPhone (nuvem)” e tente de novo.");
   const naNuvem = new Set(cab.docs.map(d => d.info.id));
   apagados.gravar([...apagados.ler()].filter(id => naNuvem.has(id)));   // já saiu da nuvem: não precisa lembrar
+  // a página de cada documento já vem pela sincronização da leitura, mais nova que a desta lista: aqui só se ela falhar
+  const emDia = await progresso.sincronizar({ tudo: true }).then(() => !!cab.progresso, () => false);
   const plano = comparar(cab.docs, await banco.listar(), apagados.ler());
+  if (emDia) plano.paginas = [];
   if (!temMudanca(plano)) await marcarTudo(cab.docs);
   return { plano, muda: temMudanca(plano), docs: cab.docs, obterPdfDe, gerado: cab.gerado, vozMicrosoft: !!cab.voz?.url };
 }
 
 // 2º passo: aplica só o que ficou marcado. `escolhido` tem o mesmo formato do plano.
-export async function aplicarNuvem({ plano, docs, obterPdfDe }, escolhido, aviso = () => {}) {
+export async function aplicarNuvem(conferencia, escolhido, aviso = () => {}) {
+  const res = await progresso.comTrava(() => aplicar(conferencia, escolhido, aviso));
+  await progresso.sincronizar({ tudo: true }).catch(() => {});   // os documentos novos já entram na página certa
+  return res;
+}
+async function aplicar({ plano, docs, obterPdfDe }, escolhido, aviso) {
   const res = await aplicarPlano(escolhido, obterPdfDe, aviso);
   const agora = new Map((await banco.listar()).map(i => [i.id, i]));
   await marcarTudo(docs, new Set(plano.mudaram.filter(({ d }) => agora.get(d.info.id)?.h !== d.h).map(({ d }) => d.info.id)));

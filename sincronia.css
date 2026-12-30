@@ -1,0 +1,24 @@
+/* Sincronização do progresso de leitura (sincronia.js). O mesmo arquivo no Fala tu. do Windows e no app do iPhone. */
+.sinc-bt { position: relative; flex: none; color: var(--suave); }
+.sinc-bt svg { width: 18px; height: 18px; }
+.sinc-bt::after { content: ""; position: absolute; right: 5px; top: 5px; width: 7px; height: 7px; border-radius: 50%; display: none; }
+.sinc-bt[data-estado="sincronizando"] svg { animation: sinc-gira 1.1s linear infinite; }
+.sinc-bt[data-estado="pendente"]::after { display: block; background: var(--acento); }
+.sinc-bt[data-estado="sem-conexao"]::after { display: block; background: var(--suave); }
+.sinc-bt[data-estado="falha"]::after { display: block; background: #e5484d; }
+.sinc-bt[data-estado="desligado"] { opacity: .5; }
+@keyframes sinc-gira { to { transform: rotate(180deg); } }
+.sinc-texto { font-size: 12px; color: var(--suave); line-height: 1.4; padding: 2px 8px 8px; }
+.sinc-situacao { margin: 0 0 16px; outline: none; }
+#lateral [data-sinc-agora] svg { flex: none; }
+.sinc-texto[data-estado="falha"], .sinc-situacao[data-estado="falha"] { color: #ff9b9b; }
+.toast-acao { margin-left: 12px; background: none; border: 0; padding: 4px 2px; font: inherit; font-weight: 700; color: var(--acento2); cursor: pointer; }
+#dlgSinc { max-width: 440px; }
+html.noite .sinc-bt::after, html.noite-inv .sinc-bt::after { background: var(--ponto, var(--suave)) !important; }
+html.noite .sinc-texto, html.noite .sinc-situacao, html.noite-inv .sinc-texto, html.noite-inv .sinc-situacao { color: var(--suave) !important; }
+@media (max-width: 760px) {
+  .barra-esq .sinc-bt { width: 32px; margin-left: -4px; }
+  .barra-esq .sinc-bt::after { right: 3px; top: 10px; }
+}
+@media (max-width: 374px) { .topo-biblioteca .sinc-bt { display: none; } }   /* tela estreita: o estado e o botão ficam no menu */
+@media (prefers-reduced-motion: reduce) { .sinc-bt svg { animation: none !important; } }

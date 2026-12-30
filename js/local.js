@@ -10,6 +10,7 @@ import { importar } from "./importar.js";
 import { conferirNuvem, aplicarNuvem, apagados } from "./nuvem.js";
 import { chaveAqui } from "./plano.js";
 import { exportacoes } from "./exportar.js";
+import { progresso } from "./progresso.js";
 
 const PC = !!window.FALATU_PC;   // aberto num computador (lateral.js)
 
@@ -138,7 +139,11 @@ async function salvarTexto(id, t) {
   const mudou = texto !== d.texto;
   if (mudou) { d.texto = texto; rev++; }
   d.info.rev = rev; d.info.aberto = agora();
-  if (t.pos_o != null) d.info.pos = { ...d.info.pos, o: Math.max(0, +t.pos_o | 0) };
+  if (t.pos_o != null) {
+    const o = Math.max(0, +t.pos_o | 0);
+    if (d.info.pos?.o !== o) { d.info.pos_em = agora(); delete d.info.copiada; }
+    d.info.pos = { ...d.info.pos, o };
+  }
   const res = { rev, mudou };
   if (mudou || t.segmentar) {
     d.estrutura = montarEstrutura(texto, rev);
@@ -147,9 +152,41 @@ async function salvarTexto(id, t) {
     const o = d.info.pos?.o;
     if (o != null) { const [pagina, frase] = posPorOffset(d.estrutura.paginas, o); d.info.pos = { pagina, frase, o }; }
   }
-  await banco.gravarDoc(id, d);
+  await banco.alterarDoc(id, x => {
+    if (t.pos_o == null) {   // só o texto mudou: a página é a que estiver guardada agora (a sincronização pode ter trazido outra)
+      const o = x.info.pos?.o;
+      d.info.pos_em = x.info.pos_em; d.info.copiada = x.info.copiada;
+      if (o != null) { const [pagina, frase] = posPorOffset(d.estrutura.paginas, o); d.info.pos = { pagina, frase, o }; }
+    }
+    Object.assign(x, d);
+  });
   if (t.segmentar) { res.paginas = d.estrutura.paginas; res.info = d.info; }
   return json(res);
+}
+
+async function gravarPosicao(id, p, em = agora()) {
+  const vista = p.vista ? { pagina: p.vista.pagina, desl: Math.round(p.vista.desl * 1000) / 1000 } : null;   // rolou para outra página sem mudar a leitura
+  await banco.alterarInfo(id, i => {
+    const mesma = JSON.stringify(i.vista || null) === JSON.stringify(vista);
+    if (chaveAqui(i.pos) !== chaveAqui(p) || !mesma) { i.pos_em = em; delete i.copiada; }   // quando a leitura andou (abrir o documento não conta)
+    i.pos = { pagina: p.pagina, frase: p.frase, ...(p.o != null ? { o: p.o } : {}) }; i.aberto = em;
+    if (vista) i.vista = vista; else delete i.vista;
+  });
+  progresso.andou();
+}
+// A última posição também vai na hora para o localStorage, que grava sem esperar. Se o app for morto antes de ela chegar
+// ao banco, entra na próxima abertura.
+const ULTIMA = "falatu_ultima";
+function lembrarPosicao(id, p) { try { localStorage.setItem(ULTIMA, JSON.stringify({ id, ...p, em: agora() })); } catch {} }
+function esquecerPosicao(id, p) {
+  try { const u = JSON.parse(localStorage.getItem(ULTIMA) || "null"); if (u?.id === id && chaveAqui(u) === chaveAqui(p)) localStorage.removeItem(ULTIMA); } catch {}
+}
+async function recuperarPosicao() {
+  try {
+    const u = JSON.parse(localStorage.getItem(ULTIMA) || "null"); if (!u) return;
+    if (((await banco.lerInfo(u.id))?.pos_em || 0) < u.em) await gravarPosicao(u.id, { pagina: u.pagina, frase: u.frase }, u.em);
+    localStorage.removeItem(ULTIMA);
+  } catch {}
 }
 
 async function falarMicrosoft(texto, voz, sinal) {
@@ -199,7 +236,7 @@ async function exportar({ doc, voz, de = 1, ate = 1 }) {
   return json({ job: exportacoes.criar({ doc, titulo, nome, voz, frases }) });
 }
 
-async function rotear(metodo, caminho, opt) {
+async function rotear(metodo, caminho, opt, consulta) {
   let m;
   if (caminho === "/status") {
     const est = { desligado: "sob demanda", carregando: "carregando", pronto: "pronto", erro: "erro" }[kokoro.estado];
@@ -230,10 +267,7 @@ async function rotear(metodo, caminho, opt) {
     if (sub === "texto" && metodo === "PUT") return salvarTexto(id, await lerCorpo(opt));
     if (sub === "posicao") {
       const p = await lerCorpo(opt);
-      await banco.alterarInfo(id, i => {
-        if (chaveAqui(i.pos) !== chaveAqui(p)) i.pos_em = agora();   // quando a leitura andou (abrir o documento não conta)
-        i.pos = { pagina: p.pagina, frase: p.frase, ...(p.o != null ? { o: p.o } : {}) }; i.aberto = agora();
-      });
+      await gravarPosicao(id, p); esquecerPosicao(id, p);
       return json({ ok: true });
     }
     if (sub === "titulo") {
@@ -248,6 +282,12 @@ async function rotear(metodo, caminho, opt) {
     const s = exportacoes.estado(m[1]);
     return s ? json(s) : erro(404, "Exportação não encontrada.");
   }
+  if (caminho === "/progresso") return json(await progresso.status(new URLSearchParams(consulta).get("doc")));
+  if (caminho === "/progresso/sincronizar") {   // conversa agora (botão, abrir um documento): compara os dois lados, não é só um envio
+    const r = await progresso.sincronizar({ tudo: true }).catch(() => ({}));
+    return json({ ...await progresso.status(), ...r });
+  }
+  if (caminho === "/progresso/ja") { progresso.ja(); return json({ ok: true }); }
   if (caminho === "/rede") return json({ ativo: false });
   if (caminho === "/ping") return json({ ok: true });
   return erro(404, "Não encontrado.");
@@ -259,8 +299,8 @@ window.fetch = (url, opt = {}) => {
   const u = typeof url === "string" ? url : url?.url || String(url);
   const i = u.indexOf("/api/");
   if (i < 0 || (/^https?:/.test(u) && new URL(u).origin !== location.origin)) return fetchReal(url, opt);
-  const caminho = u.slice(i + 4).split("?")[0];
-  return rotear((opt.method || "GET").toUpperCase(), caminho, opt)
+  const [caminho, consulta] = u.slice(i + 4).split("?");
+  return rotear((opt.method || "GET").toUpperCase(), caminho, opt, consulta)
     .catch(e => json({ detail: String(e?.message || e) }, 500));
 };
 
@@ -269,7 +309,7 @@ window.Local = {
   microsoft,
   registrar, lerRegistro, limparRegistro,
   diagnosticoVozes,
-  importar,
+  importar, lembrarPosicao, esquecerPosicao,
   conferirNuvem, aplicarNuvem,
   exportacoes,
   /** quantas vezes mais rápido que a fala esta voz vem sendo gerada aqui (null se ainda não deu para medir) */
@@ -277,6 +317,8 @@ window.Local = {
   /** computador compartilhado: tira daqui a biblioteca, o token, a chave da ponte, as preferências e os arquivos guardados.
    *  Só o que é do Fala tu.: outros sites do mesmo endereço (usuario.github.io) guardam as coisas deles no mesmo lugar. */
   async apagarTudo() {
+    await progresso.sincronizar().catch(() => {});   // o que foi lido aqui e ainda não tinha ido
+    progresso.parar();
     await banco.limpar();
     for (const k of Object.keys(localStorage)) if (k.startsWith("falatu")) localStorage.removeItem(k);
     if (window.caches) for (const k of await caches.keys()) if (k.startsWith("falatu-")) await caches.delete(k);
@@ -290,6 +332,9 @@ window.Local = {
     return window.speechSynthesis?.getVoices().find(v => v.voiceURI === uri) || null;
   },
 };
+
+await recuperarPosicao();
+progresso.ligar();
 
 // pede ao navegador para não apagar a biblioteca do aparelho
 navigator.storage?.persist?.().catch(() => {});
