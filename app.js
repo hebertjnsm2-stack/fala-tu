@@ -292,7 +292,9 @@ const leitor = {
   doc: null, frases: [], idx: 0, tocando: false, esperando: false,
   audios: [new Audio(), new Audio()], ativo: 0, buffers: new Map(), geracao: 0,
   plano: SEM_PLANO, precisaAlmofada: false, abortos: new Map(),
-  elFrases: [], zoom: pref.zoom, zoomTexto: pref.zoomTexto || 1, rolagemManual: false,
+  elFrases: [], zoom: pref.zoom, zoomTexto: pref.zoomTexto || 1,
+  pal: -1, _palDe: -1,   // a palavra marcada (-1: só a frase) e de qual frase ela é
+  get rolagemManual() { return Acompanhar.manual; }, set rolagemManual(v) { Acompanhar.manual = v; },
   get audio() { return this.audios[this.ativo]; },
 
   get ehTexto() { return this.doc?.tipo === "texto"; },
@@ -304,7 +306,6 @@ const leitor = {
     if (!tocarJa) await window.Sinc?.antesDeAbrir();   // a página pode ter andado em outro aparelho agora há pouco
     const d = await api(`/api/documentos/${id}`);
     this.doc = d; this.buffers.clear(); this.geracao++; this._acum = null;
-    clearTimeout(this._garantiaRolagem);   // era do documento anterior: rolaria este para a página daquele
     this.achatar();
     $("#tituloDoc").textContent = d.info.titulo;
     $("#telaBiblioteca").hidden = true; $("#telaLeitor").hidden = false;
@@ -314,7 +315,7 @@ const leitor = {
     const ini = this.frases.findIndex(f => f.p === pos.pagina && f.i === pos.frase);
     this.idx = ini >= 0 ? ini : 0;
     this._sessao = null; this.atualizarSessao();
-    this.destacar(true);
+    this._palDe = -1; this.destacar(true);
     this.atualizarTempo();
     window.Sinc?.aoAbrir(d.info); window.Relogio?.aoAbrir();
     if (this.ehTexto && editar) this.txt.entrarNaEdicao();
@@ -331,7 +332,7 @@ const leitor = {
   },
 
   renderizar() {
-    const el = $("#leitura"); el.innerHTML = ""; this.elFrases = [];
+    const el = $("#leitura"); el.innerHTML = ""; this.elFrases = []; this._marcF = this._marcP = null; Acompanhar.novo();
     const texto = this.ehTexto;
     el.hidden = texto; $("#editorTexto").hidden = !texto; $("#barraTexto").hidden = !texto;
     $("#telaLeitor").classList.toggle("texto", texto);
@@ -418,9 +419,9 @@ const leitor = {
     pag.appendChild(frag);
     if (this.doc.caixas !== 2) {   // PDF importado antes de 24/12/2026: o destaque estava torto; acerta ao mostrar a página
       const els = p.frases.map((f, fi) => this.elFrases[this.primeiraDaPagina[pi] + fi].caixas);
-      Local.caixasDaPagina(this.doc.info.id, pi, p.frases).then(certas => certas.forEach((cs, fi) => cs?.forEach((r, k) => por(els[fi][k], r))), () => {});
+      Local.caixasDaPagina(this.doc.info.id, pi, p.frases).then(certas => certas.forEach((cs, fi) => cs?.forEach((r, k) => por(els[fi][k], r)))).then(() => Acompanhar.mudou(), () => {});
     }
-    if (this.frases[this.idx]?.p === pi) this.destacar(false);
+    if (this.frases[this.idx]?.p === pi) { this.marcar(); Acompanhar.mudou(); }   // a página chegou depois do destaque: põe as marcas nela
   },
 
   elDe(g) {  // elementos da frase g, montando a página se preciso
@@ -434,94 +435,113 @@ const leitor = {
     return this.frases.findIndex(x => x.p === p && x.i === f);
   },
 
+  // Quem está marcado é estado (frase `idx`, palavra `pal`); aqui ele vai para a tela, mexendo só no que mudou. Assim o destaque nunca
+  // some: nem entre uma frase e outra, nem quando a página é montada depois.
+  marcar() {
+    const cs = this.elDe(this.idx)?.caixas || null, p = this.pal >= 0 && cs ? cs[Math.min(this.pal, cs.length - 1)] || null : null;
+    if (this._marcF !== cs) { cs?.forEach(c => c.classList.add("frase")); this._marcF?.forEach(c => c.classList.remove("frase")); this._marcF = cs; }
+    if (this._marcP !== p) { p?.classList.add("palavra"); this._marcP?.classList.remove("palavra"); this._marcP = p; }
+  },
+
   destacar(rolar) {
-    if (this.ehTexto) { this.txt.destacar(); this.legenda(-1); if (rolar) this.rolarAteAtual(); return; }
-    $$(".caixa.frase, .caixa.palavra").forEach(e => e.classList.remove("frase", "palavra"));
-    const ef = this.elDe(this.idx); if (!ef) return;
-    if (ef.caixas) ef.caixas.forEach(c => c.classList.add("frase"));
-    const f = this.frases[this.idx];
-    $("#contaPagina").textContent = `${f.p + 1} / ${this.doc.paginas.length}`;
-    this.legenda(-1);
-    if (rolar) this.rolarAteAtual();
+    if (this._palDe !== this.idx) {   // frase nova. Lendo, já marca a palavra por onde a voz vai começar
+      this.pal = this.tocando ? (this.inicio?.i === this.idx ? this.inicio.w : 0) : -1; this._palDe = this.idx;
+    }
+    if (this.ehTexto) { this.txt.destacar(); if (this.pal >= 0) this.txt.palavra(this.pal); }
+    else {
+      const f = this.frases[this.idx]; this.marcar(); if (!f) return;
+      if (rolar || !this.rolagemManual) $("#contaPagina").textContent = `${f.p + 1} / ${this.doc.paginas.length}`;
+    }
+    this.legenda(this.pal);
+    rolar ? Acompanhar.ir() : Acompanhar.mudou();
   },
 
   palavra(w) {
-    if (this.ehTexto) { this.txt.palavra(w); this.legenda(w); return; }
-    const ef = this.elFrases[this.idx]; if (!ef) return;
-    if (ef.caixas) ef.caixas.forEach((c, i) => c.classList.toggle("palavra", i === w));
-    // modo texto: frase longa passa da tela -> a rolagem acompanha a palavra (se a pessoa não rolou para outro lugar)
-    const c = ef.caixas?.[w];
-    if (c && this.layoutTexto && !this.rolagemManual) {
-      const r = c.getBoundingClientRect(), rc = $("#leitura").getBoundingClientRect();
-      if (r.bottom > rc.bottom - (pref.cc ? 200 : 80) || r.top < rc.top + 20) this.rolarAteAtual(r);
-    }
+    if (w === this.pal && this._palDe === this.idx) return;   // chamada a cada quadro: só trabalha quando a palavra muda
+    this.pal = w; this._palDe = this.idx;
+    if (this.ehTexto) this.txt.palavra(w); else this.marcar();
     this.legenda(w);
+    Acompanhar.mudou();
   },
 
   legenda(w) {
-    const lg = $("#legenda");
-    lg.hidden = !pref.cc || !this.frases.length;
-    if (lg.hidden) return;
+    const lg = $("#legenda"), some = !pref.cc || !this.frases.length;
+    if (lg.hidden !== some) lg.hidden = some;
+    if (some) return;
     const f = this.frases[this.idx];
-    if (lg._idx !== this.idx) {
+    if (lg._f !== f) {
       lg.innerHTML = f.t.split(" ").map(x => `<span class="w">${esc(x)}</span>`).join(" ");
-      lg._idx = this.idx;
+      lg._f = f; lg._ws = $$(".w", lg); lg._w = -1;
     }
-    $$(".w", lg).forEach((e, i) => e.classList.toggle("atual", i === w));
+    if (lg._w === w) return;
+    lg._ws[w]?.classList.add("atual"); lg._ws[lg._w]?.classList.remove("atual"); lg._w = w;
   },
 
-  alvoAtual() {
-    const ef = this.elDe(this.idx); if (!ef) return null;
-    return ef.caixas?.[0] || ef.pag;
+  // ---- o que o acompanhamento (acompanhar.js) precisa saber ----
+  get rolagem() { return this.ehTexto ? this.txt.ed?.scroller : $("#leitura"); },
+  ondeLe() { return { g: this.idx, w: this._palDe === this.idx && this.pal >= 0 ? this.pal : this.inicio?.i === this.idx ? this.inicio.w : 0 }; },
+  elementoDe(g, w = 0) {
+    if (this.ehTexto) return null;
+    const ef = this.elDe(g), cs = ef?.caixas; return cs?.[Math.min(w, cs.length - 1)] || ef?.pag || null;
   },
-
-  // onde está (na tela) a frase lida: {top, bottom} em coordenadas da janela, ou null se não dá para saber ainda
-  retanguloAtual() {
-    if (this.ehTexto) return this.txt.retanguloAtual();
-    const alvo = this.alvoAtual(); if (!alvo) return null;
-    return alvo.getBoundingClientRect();
+  // onde está (na janela) a palavra w da frase g; null se não dá para saber ainda
+  retanguloDe(g, w = 0) { return this.ehTexto ? this.txt.retanguloDe(g, w) : this.elementoDe(g, w)?.getBoundingClientRect() || null; },
+  retanguloFrase(g) {
+    if (this.ehTexto) return this.txt.retanguloFrase(g);
+    const cs = this.elDe(g)?.caixas; if (!cs?.length) return null;
+    const a = cs[0].getBoundingClientRect(), b = cs[cs.length - 1].getBoundingClientRect();
+    return { top: Math.min(a.top, b.top), bottom: Math.max(a.bottom, b.bottom) };
   },
-  get rolagem() { return this.ehTexto ? this.txt.ed.scroller : $("#leitura"); },
+  faixaDe(g) {   // da borda esquerda à direita da frase
+    const rs = (!this.ehTexto && this.elDe(g)?.caixas || []).map(c => c.getBoundingClientRect());
+    return rs.length ? { left: Math.min(...rs.map(r => r.left)), right: Math.max(...rs.map(r => r.right)) } : null;
+  },
+  retanguloAtual() { return this.retanguloDe(this.idx, 0); },   // o começo da frase lida
+  rolarAteAtual() { Acompanhar.ir(); },
 
-  rolarAteAtual(ret) {
-    const cont = this.rolagem;
-    const r = ret || this.retanguloAtual();
-    if (!r) { if (this.ehTexto) this.txt.aproximarDaFrase(); return; }
-    const rc = cont.getBoundingClientRect();
-    const margem = pref.cc ? 200 : 60;
-    if (r.top < rc.top + 40 || r.bottom > rc.bottom - margem) {
-      this._rolandoSozinho = Date.now();
-      const delta = r.top - rc.top - rc.height * 0.3;
-      // pulo longo (abrir documento, busca, barra de progresso): instantâneo; frase seguinte: suave
-      const destino = cont.scrollTop + delta;
-      cont.scrollTo({ top: destino, behavior: Math.abs(delta) > rc.height * 2 ? "instant" : "smooth" });
-      // garantia: se a rolagem suave não andou (janela em segundo plano, economia de energia), pula direto
-      clearTimeout(this._garantiaRolagem);
-      this._garantiaRolagem = setTimeout(() => {
-        if (Math.abs(cont.scrollTop - destino) > 40 && !this.rolagemManual) {
-          this._rolandoSozinho = Date.now(); cont.scrollTo({ top: destino, behavior: "instant" });
-        }
-      }, 700);
+  // que palavra a voz vai dizer daqui a `ms`: diz até onde o acompanhamento olha à frente
+  aFrente(ms) {
+    const f = this.frases[this.idx]; if (!f || !this.tocando) return null;
+    const a = this.audio, n = f.t.split(" ").length, m = this._audioDe === this.idx && !a.paused ? this.marcas() : null;
+    let w = Math.max(this.pal, 0), passou = false;
+    if (m) {
+      const t = a.currentTime + ms / 1000 * a.playbackRate;
+      while (w < n - 1 && m[w + 1] <= t) w++;
+      passou = w === n - 1 && t >= (this.fimAtual || a.duration - PAUSA_FINAL);
+    } else {   // voz do aparelho, ou o áudio ainda vai começar: pelo ritmo médio da fala
+      const ps = f.t.split(" "); let c = ms / 1000 * CHARS_POR_SEG * pref.vel - ps[w].length - 1;
+      while (c > 0 && w < n - 1) c -= ps[++w].length + 1;
+      passou = c > 0;
     }
-    $("#voltarLeitura").hidden = true; this.rolagemManual = false;
+    return passou && this.idx + 1 < this.frases.length ? { g: this.idx + 1, w: 0 } : { g: this.idx, w };
   },
 
-  // o usuário rolou por conta própria: mostra "Voltar à leitura" se a frase lida saiu da tela
+  // em que instante do áudio começa cada palavra da frase (tempo real nas vozes da Microsoft; nas outras, proporção do tamanho FALADO:
+  // "1.250" dura como "mil duzentos e cinquenta")
+  marcas() {
+    const a = this.audio, f = this.frases[this.idx], k = this._marcas;
+    if (k && k.f === f && k.a === a && k.dur === a.duration) return k.m;
+    const ps = f.t.split(" "); let m;
+    if (this.temposAtuais?.length === ps.length) m = this.temposAtuais.map(t => t - 0.04);
+    else {
+      const pesos = this.pesosAtuais?.length === ps.length ? this.pesosAtuais : ps.map(p => p.length + 1), total = pesos.reduce((x, y) => x + y, 0), fala = Math.max(a.duration - PAUSA_FINAL, 0.1);
+      let acum = 0; m = pesos.map(p => { const t = acum / total * fala; acum += p; return t; });
+    }
+    this._marcas = { f, a, dur: a.duration, m };
+    return m;
+  },
+
+  // a página rolou. Se foi a pessoa, o contador mostra a página que ela está vendo
   aoRolar() {
     window.Sinc?.aoRolar();
-    if (Date.now() - (this._rolandoSozinho || 0) < 900) return;
-    this.rolagemManual = true;
-    const r = this.retanguloAtual();
-    const rc = this.rolagem.getBoundingClientRect();
-    if (!r && !this.ehTexto) return;
-    $("#voltarLeitura").hidden = !!r && r.bottom > rc.top && r.top < rc.bottom;   // sem retângulo = frase fora da parte desenhada
-    $("#voltarLeitura").style.top = this.ehTexto ? ($("#editorTexto").getBoundingClientRect().top - $("#telaLeitor").getBoundingClientRect().top + 10) + "px" : "";   // texto: logo abaixo da barra, em qualquer layout
-    this.rolagemManual = !$("#voltarLeitura").hidden;
-    if (this.doc?.tipo === "pdf") {
-      const pags = $$(".pag"); const meio = rc.top + rc.height / 2;
-      const vis = pags.find(p => { const b = p.getBoundingClientRect(); return b.top <= meio && b.bottom >= meio; });
-      if (vis) $("#contaPagina").textContent = `${+vis.dataset.p + 1} / ${this.doc.paginas.length}`;
-    }
+    if (!Acompanhar.rolou() || this.doc?.tipo !== "pdf" || this._contando) return;
+    this._contando = requestAnimationFrame(() => {
+      this._contando = 0; if (this.doc?.tipo !== "pdf" || !this.paginasEl?.length) return;
+      const rc = $("#leitura").getBoundingClientRect(), meio = rc.top + rc.height / 2;
+      let lo = 0, hi = this.paginasEl.length - 1;   // busca binária: um PDF tem centenas de páginas e isto roda durante a rolagem
+      while (lo < hi) { const m = (lo + hi) >> 1; if (this.paginasEl[m].getBoundingClientRect().bottom < meio) lo = m + 1; else hi = m; }
+      $("#contaPagina").textContent = `${lo + 1} / ${this.doc.paginas.length}`;
+    });
   },
 
   // ---- áudio ----
@@ -662,6 +682,7 @@ const leitor = {
     const i = this.idx, ger = this.geracao;
     this.atualizarSessao();
     const w0 = this.inicio?.i === i ? this.inicio.w : 0;   // toque duplo numa palavra: a frase começa dela
+    this.palavra(w0);   // retomou, ou a voz ainda vai ser gerada: a marca já está onde ela vai começar
     this.inicio = null;
     if (pref.voz.startsWith("sistema:")) { this.esperando = false; this.ui(); this.falarSistema(i, ger, w0); return; }
     if (pref.voz.startsWith("nuvem:") && Local.microsoft.semRede() && !this.buffers.has(i) && !telaBloqueada()) { this.lerSemRede(i, ger, w0); return; }
@@ -700,7 +721,7 @@ const leitor = {
     const a = this.audio;
     this.audios.forEach(x => { if (x !== a) x.pause(); });
     a.defaultPlaybackRate = a.playbackRate = pref.vel; a.preservesPitch = true;
-    this.pesosAtuais = aud.pesos; this.temposAtuais = aud.tempos; this.fimAtual = aud.fim; this._encerrou = false;
+    this.pesosAtuais = aud.pesos; this.temposAtuais = aud.tempos; this._marcas = null; this._audioDe = i; this.fimAtual = aud.fim; this._encerrou = false;
     if (w0 > 0) {   // pula para a palavra tocada: tempo real (Microsoft) ou proporção do tamanho falado
       const ir = () => {
         const n = this.frases[i].t.split(" ").length;
@@ -714,7 +735,7 @@ const leitor = {
       };
       a.readyState >= 1 ? ir() : a.addEventListener("loadedmetadata", ir, { once: true });
     }
-    try { await a.play(); } catch { this.pausar(); return; }
+    try { await a.play(); } catch { if (ger === this.geracao && i === this.idx) this.pausar(); return; }   // pulou de frase no meio: quem manda é a tentativa nova
     this.limparAntigos(); this.antecipar();
     this.salvarPosicao();
   },
@@ -807,6 +828,7 @@ const leitor = {
     this.idx = Math.max(0, Math.min(i, this.frases.length - 1));
     this.inicio = palavra > 0 ? { i: this.idx, w: palavra } : null;
     if (this.ehTexto) this.txt.caretMudou = false;
+    this._palDe = this._audioDe = -1;   // o áudio que estava tocando não marca mais nada
     this.audio.pause(); this.pararFalaSistema(); window.Relogio?.parou(); this.geracao++; this.precisaAlmofada = true;
     for (const k of [...this.abortos.keys()]) if (k !== this.idx) this.soltar(k);  // pedidos da posição antiga não valem mais
     this.destacar(true); this.atualizarTempo(); this.salvarPosicao();
@@ -817,29 +839,18 @@ const leitor = {
     window.Relogio?.parou();            // a frase acabou: conta até o último instante dela
     if (this.ehTexto && this.txt.frasesVelhas()) { this.txt.continuarAposEdicao(); return; }   // não lê frase desatualizada
     if (this.idx >= this.frases.length - 1) { this.pausar(); toast("Fim do documento."); return; }
-    this.idx++; this.destacar(!this.rolagemManual); this.atualizarTempo();
+    this.idx++; this.destacar(); this.atualizarTempo();
     this.tocar(true);
   },
 
   aoTempo() {
     const a = this.audio; if (!a.duration || this._encerrou) return;   // já passou para a frase seguinte (corte do silêncio final)
     window.Relogio?.medir(a);
-    const falado = Math.max(a.duration - PAUSA_FINAL, 0.1);
-    const frac = Math.min(a.currentTime / falado, 1);
-    const f = this.frases[this.idx]; if (!f) return;
-    // palavra aproximada: proporção do tamanho FALADO de cada palavra ("1.250" dura como "mil duzentos e cinquenta")
-    const palavras = f.t.split(" ");
-    let w = 0;
-    if (this.temposAtuais?.length === palavras.length) {   // vozes da Microsoft: tempo real de cada palavra
-      const t = a.currentTime + 0.04;
-      while (w < palavras.length - 1 && this.temposAtuais[w + 1] <= t) w++;
-    } else {
-      const pesos = this.pesosAtuais?.length === palavras.length ? this.pesosAtuais : palavras.map(p => p.length + 1);
-      const total = pesos.reduce((a, b) => a + b, 0);
-      let acum = 0;
-      for (; w < palavras.length; w++) { acum += pesos[w]; if (acum / total >= frac) break; }
-    }
-    this.palavra(Math.min(w, palavras.length - 1));
+    if (this._audioDe !== this.idx || !this.frases[this.idx]) return;   // sobra do áudio da frase anterior: não marca palavra na frase nova
+    const m = this.marcas(), t = a.currentTime;
+    let w = this._palDe === this.idx && this.pal > 0 && m[this.pal] <= t ? this.pal : 0;   // parte da palavra atual em vez de recontar do começo
+    while (w < m.length - 1 && m[w + 1] <= t) w++;
+    this.palavra(w);
     this.atualizarTempo(a.currentTime / a.playbackRate);
     // o MP3 da Microsoft termina com ~1 s de silêncio: passa para a próxima frase logo depois da última palavra
     if (this.fimAtual && !this._encerrou && a.currentTime >= this.fimAtual + 0.15 && this.tocando) { this._encerrou = true; a.pause(); this.aoTerminar(); }
@@ -847,6 +858,7 @@ const leitor = {
 
   atualizarTempo(extra = 0) {
     if (!this.frases.length) { $("#tempoFeito").textContent = $("#tempoTotal").textContent = "0:00"; return; }
+    const poe = (el, t) => { if (el.textContent !== t) el.textContent = t; };   // roda a cada quadro: só mexe na tela quando muda
     if (!this._acum) {
       this._acum = []; let s = 0;
       for (const f of this.frases) { this._acum.push(s); s += f.t.length; }
@@ -854,9 +866,9 @@ const leitor = {
     }
     if (this._acumDoc !== this.doc) { this._acum = null; this._acumDoc = this.doc; return this.atualizarTempo(extra); }
     const seg = c => c / CHARS_POR_SEG / pref.vel;
-    $("#tempoFeito").textContent = fmtTempo(seg(this._acum[this.idx]) + extra);
-    $("#tempoTotal").textContent = fmtTempo(seg(this._totalChars));
-    const b = $("#barraProg"); b.max = this.frases.length - 1; if (!b._arrastando) b.value = this.idx;
+    poe($("#tempoFeito"), fmtTempo(seg(this._acum[this.idx]) + extra));
+    poe($("#tempoTotal"), fmtTempo(seg(this._totalChars)));
+    const b = $("#barraProg"), max = String(this.frases.length - 1); if (b.max !== max) b.max = max; if (!b._arrastando && +b.value !== this.idx) b.value = this.idx;
   },
 
   salvarPosicao() {
@@ -998,7 +1010,7 @@ function criarControleDeTexto(L) {
         L.irPara(i, true, Math.max(w - 1, 0));
         return true;
       });
-      this.ed.scroller.addEventListener("scroll", () => L.aoRolar());
+      this.ed.scroller.addEventListener("scroll", () => L.aoRolar(), { passive: true });
       document.addEventListener("visibilitychange", () => { if (document.hidden && L.ehTexto && this.sujo() && !this.conflito) this.salvarAgora(L.tocando).catch(() => {}); });
       window.addEventListener("pagehide", () => {
         if (!L.ehTexto || !this.sujo() || this.conflito) return;
@@ -1031,27 +1043,24 @@ function criarControleDeTexto(L) {
       const key = L.idx + ":" + w; if (this._palKey === key) return;
       this._palKey = key;
       const f = L.frases[L.idx]; if (!f) return;
-      if (this._palIdx !== L.idx) {
-        this._palavras = [];
-        for (const m of this.ed.view.state.doc.sliceString(f.o, f.e).matchAll(/\S+/g)) this._palavras.push([f.o + m.index, f.o + m.index + m[0].length]);
-        this._palIdx = L.idx;
-      }
+      if (this._palIdx !== L.idx) { this._palavras = this.palavrasDe(f); this._palIdx = L.idx; }
       const p = this._palavras[Math.min(w, this._palavras.length - 1)];
       this.ed.realcarPalavra(p ? { de: p[0], ate: p[1] } : null);
     },
-    retanguloAtual() {
-      const v = this.ed.faixaFrase(); if (!v) return null;
-      const a = this.ed.coords(v.de); if (!a) return null;
-      const b = v.ate > v.de ? this.ed.coords(v.ate) : null;
-      return { top: a.top, bottom: Math.max(a.bottom, b ? b.bottom : a.bottom) };
+    palavrasDe(f) { return [...this.ed.view.state.doc.sliceString(f.o, f.e).matchAll(/\S+/g)].map(m => [f.o + m.index, f.o + m.index + m[0].length]); },
+    // onde está na janela; null = fora da parte que o editor desenhou
+    retanguloEm(pos) { const a = this.ed.coords(pos); return a && { top: a.top, bottom: a.bottom, left: a.left, right: a.left + 1 }; },
+    retanguloDe(g, w) {
+      if (this.frasesVelhas()) { const v = g === L.idx && this.ed.faixaFrase(); return v ? this.retanguloEm(v.de) : null; }   // texto editado: vale a faixa viva da frase
+      const f = L.frases[g]; if (!f || f.e > this.ed.tamanho()) return null;
+      const ps = w > 0 ? (g === this._palIdx ? this._palavras : this.palavrasDe(f)) : null;
+      return this.retanguloEm(ps?.length ? ps[Math.min(w, ps.length - 1)][0] : f.o);
     },
-    aproximarDaFrase() {   // a frase está fora da parte desenhada: salta para perto e refina no quadro seguinte
-      const v = this.ed.faixaFrase(); if (!v) return;
-      const sc = this.ed.scroller;
-      L._rolandoSozinho = Date.now();
-      sc.scrollTo({ top: Math.max(0, this.ed.topoDoBloco(v.de) - sc.clientHeight * 0.3), behavior: "instant" });
-      requestAnimationFrame(() => requestAnimationFrame(() => { if (this.ed.coords(v.de)) L.rolarAteAtual(); }));
+    retanguloFrase(g) {
+      const f = L.frases[g]; if (!f || this.frasesVelhas() || f.e > this.ed.tamanho()) return null;
+      const a = this.ed.coords(f.o), b = this.ed.coords(Math.max(f.o, f.e - 1)); return a && b && { top: a.top, bottom: b.bottom };
     },
+    topoDaFrase() { const v = this.ed.faixaFrase(), f = L.frases[L.idx]; return this.ed.topoDoBloco(v ? v.de : Math.min(f?.o || 0, this.ed.tamanho())); },
 
     // ---- leitura em voz alta ----
     // salva, refaz as frases e (a pedido do usuário) posiciona a leitura no cursor
@@ -1084,7 +1093,7 @@ function criarControleDeTexto(L) {
       if (!ok) { L.pausar(); toast("Leitura pausada: não consegui salvar a edição agora.", true); return; }
       if (!L.tocando) return;
       if (L.idx >= L.frases.length - 1) { L.pausar(); toast("Fim do documento."); return; }
-      L.idx++; L.destacar(!L.rolagemManual); L.atualizarTempo();
+      L.idx++; L.destacar(); L.atualizarTempo();
       L.tocar();
     },
 
@@ -1147,7 +1156,8 @@ function criarControleDeTexto(L) {
       L.buffers.delete(L.idx); L.audios.forEach(a => { a._i = null; }); L.plano = SEM_PLANO;
       if (L.frases.length) L.idx = viva ? this.fraseEm(viva.de) : Math.min(L.idx, L.frases.length - 1);
       else L.idx = 0;
-      this.destacar();
+      if (L._audioDe >= 0) L._audioDe = L._palDe = L.idx;   // o áudio que toca é o desta frase, com o número novo
+      this.destacar(); if (L.tocando && L.pal >= 0) this.palavra(L.pal);
       L.atualizarTempo();
     },
     async fecharComSeguranca() {
@@ -1211,7 +1221,10 @@ leitor.audios.forEach(a => {
   for (const ev of ["error", "stalled"]) a.addEventListener(ev, () => { if (document.hidden && a === leitor.audio) Local.registrar(`áudio: ${ev}${a.error ? " " + a.error.code : ""}`); });
   a.addEventListener("timeupdate", () => { if (a === leitor.audio) leitor.aoTempo(); });
 });
-(function animar() { if (leitor.tocando && !leitor.audio.paused) leitor.aoTempo(); requestAnimationFrame(animar); })();
+// quadro a quadro, só enquanto a voz toca
+let animando = false;
+function animar() { animando = leitor.tocando && !leitor.audio.paused; if (!animando) return; leitor.aoTempo(); requestAnimationFrame(animar); }
+leitor.audios.forEach(a => { for (const ev of ["play", "playing"]) a.addEventListener(ev, () => { if (!animando) animar(); }); });
 
 async function abrirDocumento(id, aviso, tocarJa, editar = false) {
   try { await leitor.abrir(id, aviso, tocarJa, editar); } catch (e) { toast(e.message, true); }
@@ -1241,7 +1254,7 @@ function caixaPerto(x, y) {
   }
   return melhor;
 }
-$("#leitura").addEventListener("scroll", () => leitor.aoRolar());
+$("#leitura").addEventListener("scroll", () => leitor.aoRolar(), { passive: true });
 $("#voltarLeitura").addEventListener("click", () => leitor.rolarAteAtual());
 const barra = $("#barraProg");
 barra.addEventListener("input", () => { barra._arrastando = true; });
@@ -1298,24 +1311,19 @@ $("#btCC").addEventListener("click", () => { pref.cc = !pref.cc; salvarPref(); $
 function zoom(d) {
   if (leitor.layoutTexto) {   // PDF em modo texto: muda só o tamanho da letra
     leitor.zoomTexto = pref.zoomTexto = Math.min(2.2, Math.max(0.6, +(leitor.zoomTexto + d).toFixed(2))); salvarPref();
-    $("#leitura").style.setProperty("--zoomTexto", leitor.zoomTexto);
-    leitor.rolarAteAtual();
+    Acompanhar.ancorar(() => $("#leitura").style.setProperty("--zoomTexto", leitor.zoomTexto));
     return;
   }
   leitor.zoom = pref.zoom = Math.min(2.5, Math.max(0.5, +(leitor.zoom + d).toFixed(2))); salvarPref();
   if (!leitor.doc) return;
-  if (leitor.doc.tipo === "pdf") {
-    const el = $("#leitura"); const w = Math.min(el.clientWidth - 48, 900) * leitor.zoom;
-    $$(".pag").forEach(p => (p.style.width = w + "px"));
-  } else {
+  Acompanhar.ancorar(() => {   // o trecho à vista fica à vista, na mesma altura
+    if (leitor.doc.tipo === "pdf") { reajustarPaginasPdf(); return; }
     $("#editorTexto").style.setProperty("--zoom", leitor.zoom);
     leitor.txt.ed?.view.requestMeasure();   // a letra mudou de tamanho: o editor remede as linhas
-  }
-  leitor.rolarAteAtual();
+  });
 }
 $("#btZoomMais").addEventListener("click", () => zoom(0.15));
 $("#btZoomMenos").addEventListener("click", () => zoom(-0.15));
-window.addEventListener("resize", () => { if (leitor.doc?.tipo === "pdf" && !leitor.layoutTexto) zoom(0); });
 
 // PDF | Texto: troca o layout sem parar a leitura
 $("#segLayout").addEventListener("click", e => {
@@ -1344,8 +1352,7 @@ INVERTIDO.addEventListener?.("change", aplicarNoite);
 function modoFoco(ligar) {
   if (document.documentElement.classList.contains("foco") === ligar) return;
   document.documentElement.classList.toggle("foco", ligar);
-  // depois que as páginas do PDF se reajustarem à nova largura (dois quadros), põe a frase lida de volta na tela
-  requestAnimationFrame(() => requestAnimationFrame(() => { if (leitor.doc && !leitor.rolagemManual) leitor.rolarAteAtual(); }));
+  // a área de leitura mudou de tamanho: o acompanhar.js percebe e mantém o trecho lido no lugar
 }
 $("#btFoco").addEventListener("click", () => {
   modoFoco(true);
@@ -1377,34 +1384,17 @@ $("#btNoite").addEventListener("click", () => {
 aplicarNoite();
 
 // menu lateral: recolher / mostrar (botão, ou Ctrl+B). O PDF ganha a largura que o menu liberou.
-function reajustarPaginasPdf() {
+function reajustarPaginasPdf() {   // quem mantém o lugar na tela é o acompanhar.js, que chama isto quando a área muda
   if (leitor.doc?.tipo !== "pdf" || leitor.layoutTexto || $("#telaLeitor").hidden) return;
-  const el = $("#leitura"), pags = $$(".pag", el); if (!pags.length) return;
-  const w = Math.min(el.clientWidth - 48, 900) * leitor.zoom;
-  if (Math.abs(parseFloat(pags[0].style.width) - w) < 0.5) return;
-  // mantém no topo da tela o mesmo ponto da mesma página (a altura de cada página muda junto com a largura)
-  const rc = el.getBoundingClientRect();
-  const ancora = pags.find(p => p.getBoundingClientRect().bottom > rc.top);
-  const b = ancora?.getBoundingClientRect();
-  const frac = b ? (rc.top - b.top) / b.height : 0;
-  pags.forEach(p => (p.style.width = w + "px"));
-  clearTimeout(leitor._garantiaRolagem);   // a "garantia" de rolagem foi calculada com a largura antiga: não vale mais
-  if (ancora) {
-    const n = ancora.getBoundingClientRect();
-    leitor._rolandoSozinho = Date.now();
-    el.scrollTop += n.top + frac * n.height - rc.top;
-  }
+  const pags = leitor.paginasEl; if (!pags?.length) return;
+  const w = Math.min($("#leitura").clientWidth - 48, 900) * leitor.zoom;
+  if (Math.abs(parseFloat(pags[0].style.width) - w) >= 0.5) pags.forEach(p => (p.style.width = w + "px"));
 }
-let reajusteAgendado = false;
-new ResizeObserver(() => {
-  if (reajusteAgendado) return;
-  reajusteAgendado = true;
-  requestAnimationFrame(() => { reajusteAgendado = false; reajustarPaginasPdf(); });
-}).observe($("#leitura"));
+leitor.reajustarPaginas = reajustarPaginasPdf;
 
 // No iPhone em pé o menu é uma gaveta por cima do conteúdo: abre ao iniciar (se não ficou recolhido), fecha sozinho
 // ao escolher uma opção ou abrir um documento (sem mudar a preferência) e recolhe de vez pelo botão ou tocando fora.
-const CEL = matchMedia("(max-width: 760px)");
+const CEL = matchMedia("(max-width: 760px), (max-height: 500px) and (pointer: coarse)");   // o segundo caso é o iPhone deitado (igual no app.css)
 function menuCel(abrir) { document.documentElement.classList.toggle("menu-cel", !!abrir && CEL.matches); }
 function mostrarLateral(visivel) {
   pref.lateralRecolhida = !visivel; salvarPref();
@@ -1433,6 +1423,7 @@ $("#buscaDoc").addEventListener("keydown", async e => {
   achadoAtual = (achadoAtual + (e.shiftKey ? -1 : 1) + achados.length) % achados.length;
   $("#buscaInfo").textContent = `${achadoAtual + 1}/${achados.length}`;
   $$(".achado").forEach(x => x.classList.remove("achado"));
+  leitor.rolagemManual = true;   // foi ver o achado: o acompanhamento espera
   if (leitor.ehTexto) {
     const f = leitor.frases[achados[achadoAtual]];
     leitor.txt.ed.realcarAchados([{ de: f.o, ate: f.e }]);
@@ -1443,7 +1434,6 @@ $("#buscaDoc").addEventListener("keydown", async e => {
     (ef.caixas || []).forEach(x => x.classList.add("achado"));
     alvo.scrollIntoView({ block: "center" });
   }
-  leitor.rolagemManual = true;
   toast("Clique na frase para começar a ler dali. Enter: próxima · Shift+Enter: anterior", false, 3000);
 });
 

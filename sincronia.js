@@ -130,16 +130,14 @@ window.Sinc = (() => {
   // ---------- página rolada sem mudar a leitura ----------
   for (const ev of ["wheel", "touchmove", "mousedown", "keydown"]) document.addEventListener(ev, e => {
     if (ev === "keydown" ? !/^(Page|Arrow|Home$|End$| $)/.test(e.key) : !e.target.closest?.("#leitura")) return;
-    gesto = true; clearTimeout(leitor._garantiaRolagem);   // quem manda na rolagem agora é a pessoa
+    gesto = true;   // quem manda na rolagem agora é a pessoa
   }, { capture: true, passive: true });
   function irParaVista(v) {
     const pag = leitor.paginasEl?.[v.pagina]; if (!pag || leitor.ehTexto) return;
     vista = v;
     const cont = $("#leitura"), rc = cont.getBoundingClientRect(), r = pag.getBoundingClientRect();
-    clearTimeout(leitor._garantiaRolagem); leitor._rolandoSozinho = Date.now();
-    cont.scrollTo({ top: cont.scrollTop + r.top - rc.top + r.height * v.desl - rc.height / 2, behavior: "instant" });
+    Acompanhar.levar(cont.scrollTop + r.top - rc.top + r.height * v.desl - rc.height / 2);
     rolouSozinho = cont.scrollTop;
-    leitor.rolagemManual = true; $("#voltarLeitura").hidden = false;
     $("#contaPagina").textContent = `${v.pagina + 1} / ${leitor.doc.paginas.length}`;
   }
   async function guardarVista() {

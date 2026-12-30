@@ -40,7 +40,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .icone.bt-lateral:hover, .icone.bt-abrir-lateral:hover { color: var(--texto); }
 .barra-esq { display: flex; align-items: center; gap: 2px; }
 /* menu recolhido: some deslizando (a largura fica a mesma, então o texto não reflui) e a leitura ocupa tudo */
-@media (min-width: 761px) {
+@media (min-width: 761px) and (min-height: 501px), (min-width: 761px) and (pointer: fine) {
   #lateral { margin-left: 0; transition: margin-left .2s ease; }
   html.lateral-recolhida #lateral { margin-left: -220px; visibility: hidden; transition: margin-left .2s ease, visibility 0s .2s; }
   html.lateral-recolhida .icone.bt-abrir-lateral { display: grid; }
@@ -139,7 +139,13 @@ input:focus, textarea:focus { border-color: var(--acento); }
 .progresso input { flex: 1; padding: 0; accent-color: var(--acento); height: 4px; }
 
 .aviso { background: #3a2a1c; color: #ffd6b3; padding: 10px 18px; font-size: 14px; border-bottom: 1px solid #5a3b22; }
-.leitura { flex: 1; overflow: auto; padding: 24px 24px 160px; }
+.leitura { flex: 1; overflow: auto; padding: 24px 24px max(160px, 36vh); }   /* a sobra no fim deixa a última linha chegar ao meio da tela */
+/* a rolagem é do acompanhar.js: o navegador não corrige por conta própria. Cada página é um grupo de pintura à parte (o destaque só se mistura com a imagem dela) */
+#leitura { overflow-anchor: none; }
+.pag { isolation: isolate; }
+/* "Voltar à leitura": a seta diz para que lado a voz está */
+.voltar-leitura[data-para="cima"]::before { content: "\2191\00a0"; }
+.voltar-leitura[data-para="baixo"]::before { content: "\2193\00a0"; }
 
 /* páginas do PDF */
 .pag { position: relative; margin: 0 auto 18px; background: #fff; box-shadow: 0 4px 18px rgba(0,0,0,.35); border-radius: 3px; overflow: hidden; }
@@ -258,7 +264,7 @@ dialog textarea { height: 280px; resize: vertical; line-height: 1.5; }
 .link-rede code { flex: 1; word-break: break-all; font-size: 13px; color: var(--acento2); }
 
 /* ---------- celular (iPhone pelo modo provisório) ---------- */
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
   body { flex-direction: column; }
   #lateral { width: auto; flex-direction: row; align-items: center; padding: 8px 10px; border-right: 0; border-bottom: 1px solid var(--linha); gap: 6px; overflow-x: auto; }
   .marca { padding: 0 6px 0 0; font-size: 16px; }
@@ -326,7 +332,7 @@ dialog textarea { height: 280px; resize: vertical; line-height: 1.5; }
 .layout-texto .caixa:hover { background: none; }
 .layout-texto .caixa.frase { background: var(--frase); box-shadow: .28em 0 0 var(--frase); }
 .layout-texto .caixa.palavra { background: var(--palavraFundo); color: var(--palavraTinta); box-shadow: 0 0 0 .1em var(--palavraFundo); border-radius: .18em; }
-@media (max-width: 760px) { .layout-texto .pag { padding: 0 16px 6px; } }
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) { .layout-texto .pag { padding: 0 16px 6px; } }
 
 /* ---------- modo noite: só preto, cinza e texto branco (gerado por gen_noite.mjs) ---------- */
 html.noite {
@@ -424,7 +430,7 @@ html.noite-inv .logo { filter: grayscale(1) brightness(.55); }
 html.noite .pag img, html.noite-inv .pag img { filter: invert(1) grayscale(1) brightness(.88); }
 
 /* celular: a busca encolhe para caber PDF|Texto e modo noite na mesma linha */
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
   .ferramentas { gap: 0; justify-content: flex-start; }
   .ferramentas .icone { padding-left: 5px; padding-right: 5px; }
   .busca { flex: 1 1 70px; min-width: 0; }
@@ -496,7 +502,7 @@ button { -webkit-user-select: none; user-select: none; touch-action: manipulatio
 .doc .opcoes button[data-op="del"] { color: #ff6b6b; }
 
 /* ===================================== celular ===================================== */
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
   body { font-size: 16px; }
   input, textarea, select { font-size: 16px !important; }   /* < 16px o Safari dá zoom ao tocar no campo */
 
@@ -629,9 +635,9 @@ button { -webkit-user-select: none; user-select: none; touch-action: manipulatio
   .pop button { padding: 10px 18px; font-size: 16px; text-align: center; }
 
   /* espaço para o player não cobrir o texto; legenda, avisos e botões flutuantes acima dele */
-  .leitura { padding: 12px 8px calc(var(--player-h) + var(--seguro-baixo) + 30px); }
+  .leitura { padding: 12px 8px calc(var(--player-h) + var(--seguro-baixo) + 30vh); }
   .editor-texto .cm-content { padding-bottom: calc(var(--player-h) + var(--seguro-baixo) + 40px); }
-  #leitura.layout-texto { padding-bottom: 45vh; }
+  #leitura.layout-texto { padding-bottom: calc(var(--player-h) + var(--seguro-baixo) + 30vh); }
   .legenda { bottom: calc(var(--player-h) + var(--seguro-baixo)); }
   .voltar-leitura { top: auto; bottom: calc(var(--player-h) + var(--seguro-baixo) + 14px); border-radius: 22px; padding: 10px 20px; font-weight: 600; }
   .conta-pagina { top: calc(var(--seguro-topo) + 62px); right: calc(12px + var(--seguro-dir)); }
@@ -689,7 +695,7 @@ button { -webkit-user-select: none; user-select: none; touch-action: manipulatio
 .vel-prontas { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
 .pop .vel-prontas button { padding: 6px 10px; text-align: center; font-variant-numeric: tabular-nums; }
 .vel-dica { font-size: 12px; color: var(--suave); text-align: center; }
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
   .pop.pop-vel { min-width: 220px; padding: 8px; }
   .pop .vel-prontas button { padding: 9px 10px; font-size: 16px; }
   .pop .vel-livre button { width: 42px; height: 42px; }
@@ -708,11 +714,26 @@ html.pc nav button svg { flex: none; }
   .doc .opcoes button { padding: 3px 8px; font-size: 12px; border-radius: 7px; }
 }
 /* monitor pequeno ou meia janela: os ajustes de leitura e a busca descem para uma segunda linha, em vez de sair da tela */
-@media (min-width: 761px) and (max-width: 1240px) {
-  html.pc .barra { grid-template-columns: auto minmax(0, 1fr) auto; row-gap: 4px; }
-  html.pc .ferramentas { grid-column: 1 / -1; justify-content: center; }
-  html.pc .voltar-leitura { top: 160px; }
-  html.pc .conta-pagina { top: 164px; }
+@media (min-width: 761px) and (max-width: 1240px) and (min-height: 501px), (min-width: 761px) and (max-width: 1240px) and (pointer: fine) {   /* vale também para o iPad */
+  html .barra { grid-template-columns: auto minmax(0, 1fr) auto; row-gap: 4px; }
+  html .ferramentas { grid-column: 1 / -1; justify-content: center; }
+  html .voltar-leitura { top: 160px; }
+  html .conta-pagina { top: 164px; }
+}
+
+/* iPhone deitado: o mesmo desenho do iPhone em pé, com o player em uma linha só, para sobrar altura para o texto */
+@media (max-height: 500px) and (pointer: coarse) {
+  :root { --player-h: 57px; }
+  .player { flex-direction: row; align-items: center; gap: 18px; padding-top: 4px; padding-bottom: calc(4px + var(--seguro-baixo)); }
+  .player .controles { flex: none; gap: 8px; }
+  .player .progresso { order: 1; flex: 1; min-width: 0; padding: 0; }
+  .player .play { width: 48px; height: 48px; }
+  .player .play svg { width: 23px; height: 23px; }
+  .pop { left: 0; right: auto; max-height: calc(100dvh - var(--seguro-topo) - var(--seguro-baixo) - 70px); overflow-y: auto; overscroll-behavior: contain; }
+  .pop.pop-vel { min-width: 400px; }
+  .pop .vel-prontas { grid-template-columns: repeat(4, 1fr); }
+  .ferramentas.aberta { max-height: calc(100dvh - var(--seguro-topo) - 64px); overflow-y: auto; overscroll-behavior: contain; }
+  #leitura, #editorTexto { margin-left: var(--seguro-esq); margin-right: var(--seguro-dir); }   /* o texto não entra debaixo do recorte da câmera */
 }
 /* clicar numa palavra lê dali: a palavra sob o mouse mostra isso também no layout Texto */
 html.pc .layout-texto .caixa { cursor: pointer; }
